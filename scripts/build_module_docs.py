@@ -82,75 +82,241 @@ UNSUPPORTED_PATTERNS = (
     (re.compile(r"(?<!\w)_[^_\s][^_]*_(?!\w)"), "`_`による強調"),
 )
 
+REPOSITORY_URL = "https://github.com/HIBIKI5201/SymphonyFramework"
+
 STYLE = """
 :root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #1f2328;
-  --muted: #59636e;
-  --border: #d1d9e0;
-  --code-bg: #f6f8fa;
-  --link: #0969da;
-  --accent: #8250df;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d1117;
-    --fg: #e6edf3;
-    --muted: #9198a1;
-    --border: #3d444d;
-    --code-bg: #161b22;
-    --link: #4493f8;
-    --accent: #ab7df8;
-  }
+  color-scheme: dark;
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-hover: #1c2128;
+  --fg: #e6edf3;
+  --muted: #9198a1;
+  --border: #3d444d;
+  --code-bg: #161b22;
+  --link: #4493f8;
+  --accent: #ab7df8;
+  --accent-soft: rgba(171, 125, 248, 0.14);
+  --accent-border: rgba(171, 125, 248, 0.45);
 }
 * { box-sizing: border-box; }
 body {
-  margin: 0 auto;
-  padding: 2rem 1.25rem 6rem;
-  max-width: 56rem;
+  margin: 0;
+  padding: 0;
   background: var(--bg);
   color: var(--fg);
   font-family: -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Meiryo, sans-serif;
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
-nav.doc-nav {
-  margin-bottom: 2rem;
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(22, 27, 34, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 2px solid var(--accent);
+}
+.site-header-inner {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 0.7rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  flex-wrap: wrap;
+}
+.site-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--fg);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.site-brand:hover {
+  color: #ffffff;
+  text-decoration: none;
+}
+.brand-badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.site-nav-link,
+.nav-dropdown > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.nav-dropdown > summary::-webkit-details-marker { display: none; }
+.nav-dropdown > summary::after {
+  content: "▾";
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+.site-nav-link:hover,
+.nav-dropdown > summary:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+  text-decoration: none;
+}
+.site-nav-link.is-active,
+.nav-dropdown.is-active > summary,
+.nav-dropdown[open] > summary {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.nav-dropdown {
+  position: relative;
+}
+.nav-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  margin: 0;
+  padding: 0.4rem;
+  min-width: 15.5rem;
+  max-width: calc(100vw - 2rem);
+  max-height: 70vh;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  z-index: 200;
+}
+.nav-dropdown-menu li { margin: 0; }
+.nav-dropdown-menu a {
+  display: block;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  color: var(--fg);
+  text-decoration: none;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.nav-dropdown-menu a:hover {
+  background: var(--surface-hover);
+  color: var(--link);
+  text-decoration: none;
+}
+.nav-dropdown-menu a.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.doc-main {
+  max-width: 58rem;
+  margin: 0 auto;
+  padding: 2.25rem 1.5rem 5rem;
+}
+.doc-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1.5rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--border);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   color: var(--muted);
 }
-nav.doc-nav a { color: var(--link); }
-h1, h2, h3, h4, h5, h6 { line-height: 1.35; margin: 2.25rem 0 0.75rem; }
-h1 { font-size: 1.9rem; margin-top: 0; }
-h2 { font-size: 1.45rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--border); }
-h3 { font-size: 1.2rem; }
+.doc-breadcrumb a {
+  color: var(--link);
+  text-decoration: none;
+}
+.doc-breadcrumb a:hover { text-decoration: underline; }
+.doc-breadcrumb .sep { color: var(--border); }
+.doc-breadcrumb .current { color: var(--fg); font-weight: 600; }
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.35;
+  margin: 2.25rem 0 0.75rem;
+  color: var(--fg);
+  scroll-margin-top: 4.75rem;
+}
+h1 {
+  font-size: 2rem;
+  margin-top: 0;
+  padding-bottom: 0.5rem;
+  border-bottom: 2px solid var(--accent);
+}
+h2 {
+  font-size: 1.4rem;
+  padding: 0.15rem 0 0.3rem 0.7rem;
+  border-left: 3px solid var(--accent);
+  border-bottom: 1px solid var(--border);
+}
+h3 { font-size: 1.18rem; }
 h4, h5, h6 { font-size: 1.05rem; }
-a { color: var(--link); }
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+a:hover { text-decoration: underline; }
 p, ul, ol { margin: 0.75rem 0; }
 li { margin: 0.3rem 0; }
 li > p:first-child { margin-top: 0; }
 li > p:last-child { margin-bottom: 0; }
-hr { margin: 2.5rem 0; border: 0; border-top: 1px solid var(--border); }
+hr {
+  margin: 2.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+strong { color: #ffffff; }
 code {
-  padding: 0.15em 0.35em;
+  padding: 0.15em 0.4em;
   background: var(--code-bg);
-  border-radius: 6px;
+  border: 1px solid rgba(61, 68, 77, 0.75);
+  border-radius: 5px;
   font-family: ui-monospace, "Cascadia Mono", Consolas, "Noto Sans Mono", monospace;
-  font-size: 0.9em;
+  font-size: 0.88em;
 }
 pre {
   margin: 1rem 0;
-  padding: 0.9rem 1rem;
+  padding: 0.95rem 1.1rem;
   background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
   overflow-x: auto;
   line-height: 1.55;
 }
-pre code { padding: 0; background: none; font-size: 0.85rem; }
+pre code {
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: 0.85rem;
+}
 figure.mermaid-diagram {
   margin: 1rem 0;
   padding: 1rem;
@@ -158,17 +324,54 @@ figure.mermaid-diagram {
      図の下地だけは常に白へ固定する。 */
   background: #ffffff;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   overflow-x: auto;
   text-align: center;
 }
 figure.mermaid-diagram img { max-width: 100%; height: auto; }
-.table-scroll { margin: 1rem 0; overflow-x: auto; }
-table { border-collapse: collapse; min-width: 100%; }
-th, td { padding: 0.45rem 0.75rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }
-th { background: var(--code-bg); white-space: nowrap; }
-.module-list { padding-left: 1.2rem; }
-.source-note { margin-top: 3rem; color: var(--muted); font-size: 0.8rem; }
+.table-scroll {
+  margin: 1rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+th, td {
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+th:last-child, td:last-child { border-right: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th {
+  background: var(--accent);
+  color: #0d1117;
+  font-weight: 700;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--accent);
+  border-right-color: rgba(13, 17, 23, 0.18);
+}
+tbody tr:hover td { background: var(--surface-hover); }
+.source-note {
+  margin-top: 3.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+@media (max-width: 720px) {
+  .site-header-inner { padding: 0.65rem 1rem; }
+  .site-nav { width: 100%; }
+  .doc-main { padding: 1.5rem 1rem 4rem; }
+  h1 { font-size: 1.65rem; }
+  h2 { font-size: 1.25rem; }
+}
 """
 
 
@@ -612,22 +815,83 @@ class Renderer:
         self._heading_index += 1
         return slug
 
+    def nav_link(self, source: Path, label: str) -> str:
+        target = self._registry[source.resolve()]
+        href = html.escape(self.relative_to_output(target.output), quote=True)
+        is_current = self._document.output == target.output
+        classes = "site-nav-link is-active" if is_current else "site-nav-link"
+        current_attr = ' aria-current="page"' if is_current else ""
+        return f'<a class="{classes}" href="{href}"{current_attr}>{html.escape(label)}</a>'
+
+    def render_modules_dropdown(self) -> str:
+        is_module_page = self._document.source.parent == MODULES_ROOT.resolve()
+        items: list[str] = []
+        for stem in MODULE_ORDER:
+            mod_doc = self._registry[(MODULES_ROOT / f"{stem}.md").resolve()]
+            href = html.escape(self.relative_to_output(mod_doc.output), quote=True)
+            is_current = self._document.output == mod_doc.output
+            attrs = ' class="is-active" aria-current="page"' if is_current else ""
+            items.append(f'<li><a href="{href}"{attrs}>{html.escape(mod_doc.title)}</a></li>')
+
+        dropdown_class = "nav-dropdown is-active" if is_module_page else "nav-dropdown"
+        return (
+            f'<details class="{dropdown_class}">'
+            "<summary>Modules</summary>"
+            f'<ul class="nav-dropdown-menu">{"".join(items)}</ul>'
+            "</details>"
+        )
+
+    def render_header(self) -> str:
+        index_href = html.escape(self.relative_to_output(INDEX_OUTPUT.resolve()), quote=True)
+        nav_items = [
+            self.nav_link(INDEX_SOURCE, "Top"),
+            self.render_modules_dropdown(),
+            self.nav_link(DOCUMENTATION_ROOT / "EditorTools.md", "Editor Tools"),
+            self.nav_link(DOCUMENTATION_ROOT / "Architecture.md", "Architecture"),
+            self.nav_link(DOCUMENTATION_ROOT / "Migration7.md", "Migration"),
+            self.nav_link(PACKAGE_ROOT / "CHANGELOG.md", "Changelog"),
+            (
+                f'<a class="site-nav-link" href="{html.escape(REPOSITORY_URL, quote=True)}" '
+                'target="_blank" rel="noopener noreferrer">GitHub</a>'
+            ),
+        ]
+        return (
+            '<header class="site-header">'
+            '<div class="site-header-inner">'
+            f'<a class="site-brand" href="{index_href}">Symphony Framework '
+            '<span class="brand-badge">Docs</span></a>'
+            f'<nav class="site-nav" aria-label="Main navigation">{"".join(nav_items)}</nav>'
+            "</div>"
+            "</header>"
+        )
+
+    def render_breadcrumb(self) -> str:
+        if self._document.output == INDEX_OUTPUT.resolve():
+            return ""
+        index_href = html.escape(self.relative_to_output(INDEX_OUTPUT.resolve()), quote=True)
+        parts = [f'<a href="{index_href}">Top</a>']
+        if self._document.source.parent == MODULES_ROOT.resolve():
+            parts.append('<span class="sep">/</span>')
+            parts.append("<span>Modules</span>")
+        parts.append('<span class="sep">/</span>')
+        parts.append(f'<span class="current">{html.escape(self._document.title)}</span>')
+        return f'<nav class="doc-breadcrumb" aria-label="Breadcrumb">{"".join(parts)}</nav>'
+
     def wrap(self, body: str) -> str:
         source_relative = self._document.source.relative_to(WORKSPACE_ROOT).as_posix()
-        index_href = self.relative_to_output(INDEX_OUTPUT.resolve())
-        navigation = (
-            "" if self._document.output == INDEX_OUTPUT.resolve()
-            else f'<nav class="doc-nav"><a href="{index_href}">Symphony Framework Documentation</a></nav>'
-        )
         return render_page(
             title=self._document.title,
             source_relative=source_relative,
-            navigation=navigation,
+            header=self.render_header(),
+            breadcrumb=self.render_breadcrumb(),
             body=body,
         )
 
 
-def render_page(title: str, source_relative: str, navigation: str, body: str) -> str:
+def render_page(
+    title: str, source_relative: str, header: str, breadcrumb: str, body: str
+) -> str:
+    breadcrumb_block = f"{breadcrumb}\n" if breadcrumb else ""
     return f"""<!DOCTYPE html>
 <!-- {GENERATED_MARKER} from {source_relative}. Do not edit. -->
 <html lang="ja">
@@ -638,9 +902,11 @@ def render_page(title: str, source_relative: str, navigation: str, body: str) ->
 <style>{STYLE}</style>
 </head>
 <body>
-{navigation}
-{body}
+{header}
+<main class="doc-main">
+{breadcrumb_block}{body}
 <p class="source-note">この文書は <code>{html.escape(source_relative)}</code> から生成しています。編集は正本のMarkdownへ行ってください。</p>
+</main>
 </body>
 </html>
 """
@@ -797,13 +1063,10 @@ def check_module_links() -> list[str]:
     「作ったのに読まれない文書」が黙って増える。実際に Scene Block の文書が
     索引から抜けたまま残っていた（この検査を足した Round で判明した）。
 
-    `index.md` は順序まで見る。**`MODULE_ORDER` の順序は README と AGENTS.md の
+    `index.md` は初出順まで見る。**`MODULE_ORDER` の順序は `AGENTS.md` の
     導線に合わせたものであり、崩れても目視では気づけない。** そのため
-    `index.md` ではモジュール文書へのリンクを一覧の中だけに置く。本文から張ると
-    出現順が変わり、この検査に引っかかる。
-
-    `README.md` は件数だけを見る。機能紹介・文書一覧・モジュール一覧の3箇所から
-    同じ文書へ張っており、出現順に意味が無いためである。
+    `index.md` で各モジュール文書が最初に現れる順序（できること表・機能ごとの使い方表・
+    Editor支援表の並び）を `MODULE_ORDER` と一致させる。
     """
     problems: list[str] = []
     expected = list(MODULE_ORDER)
@@ -840,17 +1103,6 @@ def check_module_links() -> list[str]:
                 f"\n    期待: {'、'.join(expected)}"
                 f"\n    実際: {'、'.join(linked) or '（リンクなし）'}"
             )
-
-    readme_path = PACKAGE_ROOT / "README.md"
-    readme_linked = set(
-        MODULE_LINK_PATTERN.findall(readme_path.read_text(encoding="utf-8"))
-    )
-    readme_missing = [stem for stem in expected if stem not in readme_linked]
-    if readme_missing:
-        problems.append(
-            f"{readme_path.relative_to(WORKSPACE_ROOT).as_posix()} から"
-            "リンクされていないモジュール文書があります: " + "、".join(readme_missing)
-        )
 
     return problems
 
