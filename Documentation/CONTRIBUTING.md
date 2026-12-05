@@ -48,7 +48,7 @@
 - クローンは `git clone --recurse-submodules` で行います。忘れた場合は `git submodule update --init --recursive` を実行してください。
 - `Assets/SymphonyFramework.meta` は submodule の**外側**にあり、親リポジトリが管理します。削除すると利用側プロジェクトのGUID参照が壊れるため、絶対に削除しないでください。
 - **このリポジトリ単体ではコンパイルできません。** `dotnet build`、`msbuild`、`csc` は使わないでください。asmdefの参照解決はUnityが行うため、コンパイル可否の判断はUnity Editorに委ねます（→ §4）。
-- `Assets/SymphonyFramework/Cache/` はランタイム生成物（`SymphonyDebugLogger` のログ）です。`.gitignore` 済みで、編集も削除も自由ですが、コミットしません。
+- `Assets/SymphonyFramework/Cache/` はランタイム生成物（`Logger` のログ）です。`.gitignore` 済みで、編集も削除も自由ですが、コミットしません。
 - `.claude/` と `.agents/` はローカル専用領域です。**他の開発者やエージェントにも守らせたいルールは、必ずこのファイルなど追跡対象のドキュメントに書いてください。**
 - **ドキュメントの置き場所には基準があります。** 本体開発向けのドキュメント（このファイル、CodeGuidelines、DocumentationGuidelines、DesignPhilosophy）は**ワークスペース側の `Documentation/`** に置きます。パッケージ利用者向けの詳細文書は、Unity PackageのAsset Import対象外となる`Documentation~/`へ置きます。パッケージリポジトリのルートには、外部の規約で置き場所が決まっているものだけを置きます（`README.md`・`CHANGELOG.md`・`LICENSE.md`・`Third Party Notices.md`はUPMの標準レイアウトで、UnityのPackage Validation Suiteがこの位置を検査します、`AGENTS.md`はエージェントツールがルートから探索するため）。`AGENTS.md`は導線と常時ルールに限定し、API説明やコード例を複製しません。
 
@@ -80,7 +80,7 @@ Unityは全ファイル・全フォルダに `.meta` を対で持ちます。GUI
 - **移動・リネームは `.meta` と必ずセットで行う。** `git mv` を使い、`.cs` だけを動かして `.meta` を置き去りにしないこと。GUIDを維持すれば利用者側の参照は切れません（実例: CHANGELOG 2.2.1 の `Runtime/Obsolete/` への集約）。
 - **削除も対で行う。** 片方だけ残った `.meta` はUnityが警告を出します。
 - コミット前に `git status` で、追加・削除・移動したファイルと `.meta` の数が対応しているか確認してください。
-- `Assets/SymphonyFramework/` 配下のアセットは `SymphonyAssetProtector` が移動を自動で差し戻します。意図して動かす場合は `Project Settings > SymphonyFramework` の `Asset Protection Mode` を `Warning` または `Disabled` にしてから `git mv` してください。
+- `Assets/SymphonyFramework/` 配下のアセットは `AssetProtector` が移動を自動で差し戻します。意図して動かす場合は `Project Settings > SymphonyFramework` の `Asset Protection Mode` を `Warning` または `Disabled` にしてから `git mv` してください。
 
 ## 3. 文字コードと改行
 
@@ -242,7 +242,7 @@ Issue が無い機能追加・変更では、`feature/<短い機能名>` を使�
 | 公開挙動の変更（シグネチャは同じだが結果が変わる） | CHANGELOG.md、`version`、必要なら `Documentation~/Modules/<モジュール>.md` の「仕組みの要点」、「機能一覧」、クイックスタート、「うまくいかないとき」、「守ること」 |
 | 設定アセット（Config）の項目の追加・変更 | `Documentation~/Modules/<モジュール>.md` の「Editor機能」、README の初期設定、CHANGELOG.md |
 | Editor機能（ウィンドウ、メニュー、Project Settings、生成物）の追加・変更 | 対応する `Documentation~/Modules/<モジュール>.md`。横断的な機能（Symphony Administrator、アセット保護、Editorの初期化）は `Documentation~/EditorTools.md`。CHANGELOG.md。索引が変わる場合は `Documentation~/EditorTools.md` の `## 一覧` と README |
-| 利用者向けドキュメント（`README.md`、`Documentation~/**/*.md`）の変更 | 書き方は [DocumentationGuidelines.md](./DocumentationGuidelines.md) に従う。**`python scripts/build_module_docs.py` を実行して `Documentation~/Html/` を再生成し、生成物も同じコミットへ含める。** 忘れると `release_round.py preflight` が落ちる |
+| 利用者向けドキュメント（`README.md`、`Documentation~/**/*.md`、`Documentation~/videos.json`）の変更 | 書き方は [DocumentationGuidelines.md](./DocumentationGuidelines.md)、役割分担は [ContentStrategy.md](./ContentStrategy.md) に従う。**`python scripts/build_module_docs.py` を実行して `Documentation~/Html/`（HTML・検索インデックス・UIスクリプト）を再生成し、生成物も同じコミットへ含める。** 忘れると `release_round.py preflight` が落ちる |
 | Sample の追加 | `package.json` の `samples`、CHANGELOG.md |
 | 依存パッケージの追加・更新 | `package.json` の `dependencies`、README の必要なパッケージ |
 | 非推奨化 | `[Obsolete("代替APIの案内", error: false)]`、**`Documentation~/Deprecations.md` への行追加（削除予定が未定なら「未定」と書く）**、CHANGELOG の `### Deprecated`（移行方法を明記）、READMEまたはSampleの旧API利用箇所 |
@@ -252,8 +252,8 @@ Issue が無い機能追加・変更では、`feature/<短い機能名>` を使�
 
 ### バージョンとCHANGELOG
 
-- **版は4か所を同時に更新します。** `package.json` の `version`、`Assets/SymphonyFramework/Core/SymphonyConstant.cs` の `VERSION`、CHANGELOG の見出し、**README の「現在のバージョン」**。SemVerの判断基準は [DesignPhilosophy.md `### バージョニング`](./DesignPhilosophy.md) を参照してください（破壊的変更=メジャー / 後方互換な追加=マイナー / 実装のみの修正=パッチ）。
-- **`SymphonyConstant.VERSION` は設計書の「この Round で触るバージョン関連ファイル」から落ちやすい箇所です。** `release_round.py preflight` の `[version]` が `package.json` との一致を検査するため事故にはなりませんが、設計を書く時点で4か所すべてを列挙してください。READMEは4か所目で、こちらは検査が無いぶん漏れが残りやすい箇所です。
+- **版は4か所を同時に更新します。** `package.json` の `version`、`Assets/SymphonyFramework/Core/Constant.cs` の `VERSION`、CHANGELOG の見出し、**README の「現在のバージョン」**。SemVerの判断基準は [DesignPhilosophy.md `### バージョニング`](./DesignPhilosophy.md) を参照してください（破壊的変更=メジャー / 後方互換な追加=マイナー / 実装のみの修正=パッチ）。
+- **`Constant.VERSION` は設計書の「この Round で触るバージョン関連ファイル」から落ちやすい箇所です。** `release_round.py preflight` の `[version]` が `package.json` との一致を検査するため事故にはなりませんが、設計を書く時点で4か所すべてを列挙してください。READMEは4か所目で、こちらは検査が無いぶん漏れが残りやすい箇所です。
 - CHANGELOG の形式:
 
 ```markdown
@@ -274,7 +274,7 @@ Issue が無い機能追加・変更では、`feature/<短い機能名>` を使�
 
 ### 利用者向けドキュメントとHTML生成物
 
-**正本はMarkdownです。** `Assets/SymphonyFramework/Documentation~/Html/` 配下のHTMLは `scripts/build_module_docs.py` の生成物で、Editorから「ドキュメントを開く」操作をしたときにブラウザが読む先です。手で編集しないでください。
+**正本はMarkdownと `Documentation~/videos.json` です。** `Assets/SymphonyFramework/Documentation~/Html/` 配下のHTMLと `assets/`（UIスクリプト `docs.js`・検索インデックス `search-index.js`）は `scripts/build_module_docs.py` の生成物で、Editorから「ドキュメントを開く」操作をしたときにブラウザが読む先です。手で編集しないでください。
 
 ```bash
 python scripts/build_module_docs.py

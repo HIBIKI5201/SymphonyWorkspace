@@ -1,0 +1,7 @@
+﻿{
+  "title": "Symphony Framework 解説 #1 Attacca シーン遷移",
+  "description": "Symphony FrameworkのAttaccaで、シーンの非同期ロード、進捗、Active Sceneの切り替え、初期化の待機を行う方法を解説します。\n\nVOICEVOX:冥鳴ひまり",
+  "tags": ["Unity", "C#", "Symphony Framework", "Attacca"],
+  "privacy": "unlisted",
+  "module": "Attacca"
+}
