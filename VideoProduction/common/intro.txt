@@ -1,0 +1,1 @@
+﻿こんにちは、{冥鳴|めいめい}ひまりです。今日はSymphony Frameworkの{module}を解説します。
