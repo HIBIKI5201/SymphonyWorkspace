@@ -102,6 +102,7 @@ public sealed class SymphonySampleImporter : EditorWindow
     /// <remarks> 取り込み済みは上書きしない。編集した内容を黙って消さないため。 </remarks>
     private void ImportAll()
     {
+        int removed = RemoveOtherVersions(ReadVersion());
         int imported = 0;
         foreach (SampleEntry sample in _samples.Where(sample => !sample.IsImported))
         {
@@ -110,7 +111,11 @@ public sealed class SymphonySampleImporter : EditorWindow
 
         AssetDatabase.Refresh();
         Reload();
-        EditorUtility.DisplayDialog("Symphony Samples", $"{imported}件のサンプルを取り込みました。", "OK");
+        EditorUtility.DisplayDialog(
+            "Symphony Samples",
+            $"{imported}件のサンプルを取り込みました。"
+            + (removed > 0 ? $"\n別バージョンのフォルダを{removed}件削除しました。" : string.Empty),
+            "OK");
     }
 
     /// <summary>
@@ -130,6 +135,7 @@ public sealed class SymphonySampleImporter : EditorWindow
             return;
         }
 
+        RemoveOtherVersions(ReadVersion());
         if (TryImport(sample, overwrite: true)) { AssetDatabase.Refresh(); }
 
         Reload();
@@ -241,6 +247,67 @@ public sealed class SymphonySampleImporter : EditorWindow
     }
 
     /// <summary>
+    ///     package.json の version を読む。
+    /// </summary>
+    /// <returns> バージョン文字列。読めない場合はnull。 </returns>
+    private static string ReadVersion()
+    {
+        if (!File.Exists(PACKAGE_JSON_PATH)) { return null; }
+
+        try
+        {
+            PackageManifest manifest =
+                JsonConvert.DeserializeObject<PackageManifest>(File.ReadAllText(PACKAGE_JSON_PATH));
+            return string.IsNullOrWhiteSpace(manifest?.Version) ? null : manifest.Version;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    ///     現在のバージョン以外の取り込み済みフォルダを削除する。
+    /// </summary>
+    /// <param name="currentVersion"> 残すバージョン。nullなら何も削除しない。 </param>
+    /// <returns> 削除したフォルダの数。 </returns>
+    /// <remarks>
+    ///     **バージョンを上げると、旧バージョンと新バージョンのサンプルが同じ型を定義して
+    ///     コンパイルが壊れる。** 壊れるとドメインリロードが起きず、この取り込みも走らないため、
+    ///     新しいバージョンを取り込む前に古いフォルダを消す。サンプルは Samples~ の写しなので、
+    ///     消しても正本は失われない。
+    /// </remarks>
+    private static int RemoveOtherVersions(string currentVersion)
+    {
+        if (string.IsNullOrWhiteSpace(currentVersion) || !Directory.Exists(DESTINATION_ROOT)) { return 0; }
+
+        int removed = 0;
+        foreach (string directoryPath in Directory.GetDirectories(DESTINATION_ROOT))
+        {
+            string name = Path.GetFileName(directoryPath);
+            if (string.Equals(name, currentVersion, StringComparison.Ordinal)) { continue; }
+
+            try
+            {
+                Directory.Delete(directoryPath, recursive: true);
+
+                // フォルダのmetaが残るとUnityが空フォルダとして復元する。
+                string folderMetaPath = directoryPath + ".meta";
+                if (File.Exists(folderMetaPath)) { File.Delete(folderMetaPath); }
+
+                removed++;
+                Debug.Log(
+                    $"[{nameof(SymphonySampleImporter)}] 別バージョンのサンプルを削除しました。 path: '{directoryPath}'");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning(
+                    $"[{nameof(SymphonySampleImporter)}] 別バージョンのサンプルを削除できませんでした。 "
+                    + $"path: '{directoryPath}', reason: '{exception.Message}'");
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>
     ///     package.json の <c>samples</c> 宣言を読む。
     /// </summary>
     /// <returns> 宣言順のサンプル一覧。読めない場合は空。 </returns>
@@ -307,13 +374,14 @@ public sealed class SymphonySampleImporter : EditorWindow
 
         private static void ImportMissing()
         {
+            int removed = RemoveOtherVersions(ReadVersion());
             int imported = 0;
             foreach (SampleEntry sample in ReadSamples().Where(sample => !sample.IsImported))
             {
                 if (TryImport(sample, overwrite: false)) { imported++; }
             }
 
-            if (imported == 0) { return; }
+            if (imported == 0 && removed == 0) { return; }
 
             AssetDatabase.Refresh();
             Debug.Log($"[{nameof(SymphonySampleImporter)}] {imported}件のサンプルを自動で取り込みました。");
