@@ -246,3 +246,41 @@ PlayMode（`Tests/Runtime/`）: Orchestrator の分岐は `[RuntimeInitializeOnL
 1. **ワークスペースのサンプル自動取り込みが、版を上げるたびに旧版のフォルダを残して二重定義になる**（`Assets/Samples/Symphony Framework/<version>/`）。`SymphonySampleImporter` が取り込み時に別の版のフォルダを消すようにすることを提案する
 2. **ワークスペースの main が 7.0.0 に追従していない。** 7.0.0 対応のスクリプトは `feature/7.0.0-docs-overhaul` にしか無い。そのブランチの `release_round.py` でも、版の確認が `Core/SymphonyConstant.cs`（7.0.0 で `Core/Constant.cs` へ改名）を参照していて、preflight が落ちる。スクリプトの修正と main への取り込みを提案する
 3. PC 側の Claude Code はファイルの削除を自動許可しない。検証の後片付けで消す必要が出たときは、最初から依頼者へ頼む手順にする
+
+## 実施レポート: Round 2〜4（2026-12-08）
+
+### 実施内容
+
+| Round | 版 | PR | 内容 |
+| --- | --- | --- | --- |
+| 2 | 7.1.1 | HIBIKI5201/SymphonyFramework#255 | Project Settings の5画面（ルート / Fermata / Manuscript / Build Validation / Asset Store Tools Packager）を UI Toolkit で作り直した。Pause Category ページは Fermata ページへ統合した。共通部品は `SettingsPageUtility` と `StringListElement` |
+| 3 | 7.1.2 | HIBIKI5201/SymphonyFramework#256 | Packager ウィンドウと出力確認ウィンドウを UI Toolkit で作り直した。Export / Import はタブで切り替える。テーマにタブ、選択リスト、要約の行、縮み防止のスタイルを追加した |
+| 4 | 7.2.0 | HIBIKI5201/SymphonyFramework#257 | Administrator にランタイム / エディタのタブを付け、6パネルを追加した（Sonority / Features / Build Validation / Asset Protection / Packager / Log）。各パネルに `設定を開く` を付けた。パネルの表示・非表示は Project Settings ルートの `Administrator` 節で切り替え、`UserSettingConfig` に保存する。Setup で無効にしたモジュールは1行の案内だけを表示する |
+
+### 計画からの変更
+
+- Round 2 の途中で依頼者が判断した: Pause Category は独立した Project Settings ページにせず、Fermata のページに含める。既存モジュールの導線を分けないため
+- Round 3: Project Settings の縦スクロールが二重に見えた件を調べたところ、ScrollView は1つだけで、見間違いだった
+- Round 4: 新しいパネルはUXMLではなくコードで組み立てた。表示はスタイルと見出しの class を既存パネルにそろえた
+
+### 検証結果
+
+すべて依頼者の PC（Unity 6000.3.10f1）で `verify_round.py` を実行した。
+
+| Round | コンパイル | EditMode | PlayMode | 画面 |
+| --- | --- | --- | --- | --- |
+| 2 | エラー・警告0件 | 1002/1002 | 21/21 | 5画面を撮影。崩れ3点を直して再撮影した |
+| 3 | エラー・警告0件 | 1005/1005 | 2往復とも 21/21 | 確認ウィンドウがつぶれる件と、狭い幅で見切れる件を直して再撮影した |
+| 4 | エラー・警告0件 | 1013/1013 | 2往復とも 21/21 | タブ、全パネルの `設定を開く` の移動先、開いたままでの表示切り替えの追従を操作して確かめた。ラベルの重なりと見出しの形を直して再撮影した |
+
+### 未実施の確認
+
+- Round 1 から持ち越した、空のプロジェクトへの新規導入の手順
+- Round 3 の最後の調整（875bcca。確認ウィンドウの Steps 欄を折り返すラベルにした）は PC で撮影していない
+
+### 振り返り（提案）
+
+1. Round 1 の振り返り1（サンプル取り込みの二重定義）は、SymphonyWorkspace#73 で `SymphonySampleImporter` を直した。ただし依頼者の作業ブランチ（`feature/7.0.0-docs-overhaul`）に main が入っていないため、Round 2〜4 でも毎回手での削除が必要だった。main をそのブランチへ取り込むことを提案する
+2. PlayMode テストを実行すると Enter Play Mode Options が 1 に戻り、Domain Reload でサンプルの自動取り込みが走る。これが PlayMode の2往復目を止める原因だった。1 が直れば解消する
+3. 見た目の崩れは、毎回スクリーンショットで初めて見つかった。UI Toolkit の画面を追加するときは、最小幅と縮み（flex-shrink）の確認を最初の撮影の観点へ入れる
+4. Manuscript パネルで、型名が左端で切れることと、下部の大きな空白は、今回の範囲外のため残っている
