@@ -1,4 +1,4 @@
-# FeatureSetupWizard
+﻿# FeatureSetupWizard
 
 初回インポート時に全機能を無効で始め、セットアップウィンドウで有効にする機能を選ばせる。あわせて、Editorウィンドウの見た目（トンマナ）を1つのテーマへ統一する。
 
@@ -281,6 +281,6 @@ PlayMode（`Tests/Runtime/`）: Orchestrator の分岐は `[RuntimeInitializeOnL
 ### 振り返り（提案）
 
 1. Round 1 の振り返り1（サンプル取り込みの二重定義）は、SymphonyWorkspace#73 で `SymphonySampleImporter` を直した。ただし依頼者の作業ブランチ（`feature/7.0.0-docs-overhaul`）に main が入っていないため、Round 2〜4 でも毎回手での削除が必要だった。main をそのブランチへ取り込むことを提案する
-2. PlayMode テストを実行すると Enter Play Mode Options が 1 に戻り、Domain Reload でサンプルの自動取り込みが走る。これが PlayMode の2往復目を止める原因だった。1 が直れば解消する
+2. PlayMode テストの後に Domain Reload が起き、そのときにサンプルの自動取り込みが走って、PlayMode の2往復目が始められなかった（確認できた事象）。同じタイミングで Enter Play Mode Options が 3 から 1 に戻ることも確認した。ただし 1（DisableDomainReload）と 3 は、どちらも Play Mode 開始時の Domain Reload を無効にする値なので、1 に戻ることが Reload の原因とは言えない。Reload を何が起こしているかは確認していない。サンプルの二重定義そのものは、振り返り1の取り込みで解消できる
 3. 見た目の崩れは、毎回スクリーンショットで初めて見つかった。UI Toolkit の画面を追加するときは、最小幅と縮み（flex-shrink）の確認を最初の撮影の観点へ入れる
 4. Manuscript パネルで、型名が左端で切れることと、下部の大きな空白は、今回の範囲外のため残っている
