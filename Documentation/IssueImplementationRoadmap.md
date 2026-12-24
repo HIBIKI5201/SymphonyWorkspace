@@ -206,3 +206,21 @@ Round 113-1 完了。PR [#198](https://github.com/HIBIKI5201/SymphonyFramework/p
 - 上記2件（`#129`のAGENTS.md §7解釈、`#110`のPR作成可否）以外に、ロードマップ上で自律的に着手可能な独立Roundは無い（`#109`/`#168`/`#115`はいずれも`#129`の基盤に依存）。そのため今回のセッションはコード変更・コミットなしで終了する。
 
 次回引き継ぐ作業（変更なし）: 上記「次回引き継ぐ作業」1〜4と同じ。加えて、人が`#129`のAGENTS.md §7解釈（A/B/Cいずれか）を選ぶか、`#110`のPR作成・finalizeを承認しない限り、以降の自律実行は同じ確認待ち状態を報告するだけになる見込み。
+
+### #129 Roslynによる自動生成 / #115 独自SymphonyTask型（PR作成済み・Unity確認待ち）
+
+2026-12-25: 両方を実装し、パッケージのPRを作成した。上の「#129 / Round 129-1（設計のみ・実装未着手）」の確認待ちは、AGENTS.md §7 に `Source~/` の例外が明記されたため解消している。
+
+- `#129`: 7.7.0、PR [#267](https://github.com/HIBIKI5201/SymphonyFramework/pull/267)。129-1の仮実装は作らず129-2の内容を実装した。129-3の計測はUnity上で未実施。[InjectionSourceGenerator.md](Designs/InjectionSourceGenerator.md)
+- `#115`: 7.8.0、PR [#268](https://github.com/HIBIKI5201/SymphonyFramework/pull/268)。115-0から115-2を1 Roundで実装した。既存APIの移行（115-3以降）は行わない。[SymphonyTaskType.md](Designs/SymphonyTaskType.md)
+
+同じ時期に、ロードマップの外のIssueも実装した。パッケージのPRは番号順に積んであり、#263から#269の順にマージする。
+
+| Issue | 版 | 設計書 |
+| --- | --- | --- |
+| #223 | 7.3.1 | [DisplayTextStyleLazyInit.md](Designs/DisplayTextStyleLazyInit.md) |
+| #228 | 7.4.0 | [SymphonyDebugSymbol.md](Designs/SymphonyDebugSymbol.md) |
+| #206 | 7.5.0 | [ToolsCommandLine.md](Designs/ToolsCommandLine.md) |
+| #262 | 7.6.0 | [ConfigPreloadAndAddressables.md](Designs/ConfigPreloadAndAddressables.md) |
+| ワークスペース #65 | 7.9.0 | [ActionGameSample.md](Designs/ActionGameSample.md) |
+| ワークスペース #64 | なし | [SampleEditInAssets.md](Designs/SampleEditInAssets.md) |
