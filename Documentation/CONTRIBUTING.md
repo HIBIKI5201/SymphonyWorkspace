@@ -149,7 +149,7 @@ Unityは全ファイル・全フォルダに `.meta` を対で持ちます。GUI
 1. **取り込む。** 対象の「Samples~ から取り込む」を押すと、`Assets/Samples/Symphony Framework/<版>/<表示名>/` へコピーされます。新しいサンプルは、先に `package.json` の `samples` へ宣言を足し、「空のフォルダを作る」から始めます。
 2. **編集して動かす。** 取り込んだ側のシーンとスクリプトを直接編集します。複数シーンのサンプルは「シーンをBuild Settingsへ登録」を押してからPlayします。
 3. **テストする。** PlayModeテストの `SampleSceneSmokeTests` が、取り込み済みの全サンプルを開き、エラーログと例外が出ないことを確かめます。
-4. **書き戻す。** 「Samples~ へ書き戻す」を押すと、`.meta` と削除を含めて `Samples~` が取り込んだ側と同じになります。**コミットするのは submodule 側の `Samples~` だけです。**`Assets/Samples/Symphony Framework/` は `.gitignore` の対象です。
+4. **書き戻す。** 「Samples~ へ書き戻す」を押すと、`.meta` と削除を含めて `Samples~` が取り込んだ側と同じになります。**コミットするのは submodule 側の `Samples~` です。新しいサンプルでは、宣言を足した `package.json` も含めます。**`Assets/Samples/Symphony Framework/` は `.gitignore` の対象です。
 
 ウィンドウは、どちら側が変わったかを表示します。書き戻していない編集を取り込みで消す場合と、両側が変わっている場合は確認を出します。版を上げたときに残っている編集は、新しい版のフォルダへ移します。
 

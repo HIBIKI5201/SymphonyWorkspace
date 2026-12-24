@@ -168,7 +168,10 @@ public sealed class SymphonySampleImporter : EditorWindow
     /// <param name="sample"> 取り込むサンプル。 </param>
     private void ImportWithConfirmation(SampleEntry sample)
     {
-        bool losesEdits = sample.State is SampleStateEnum.EditedInAssets or SampleStateEnum.Conflicted;
+        // 別バージョンが残ると、同じ型が重複してコンパイルできなくなる。
+        // 整理は編集を今のフォルダへ移すことがあるため、状態は整理のあとに読み直す。
+        RemoveOtherVersions(ReadVersion());
+        bool losesEdits = sample.Pair.GetState() is SampleStateEnum.EditedInAssets or SampleStateEnum.Conflicted;
         if (losesEdits
             && !EditorUtility.DisplayDialog(
                 "サンプルの上書き",
@@ -176,11 +179,13 @@ public sealed class SymphonySampleImporter : EditorWindow
                 "破棄して取り込む",
                 "キャンセル"))
         {
+            AssetDatabase.Refresh();
+            Reload();
             return;
         }
 
-        if (TryImport(sample, overwrite: true)) { AssetDatabase.Refresh(); }
-
+        TryImport(sample, overwrite: true);
+        AssetDatabase.Refresh();
         Reload();
     }
 
@@ -281,7 +286,8 @@ public sealed class SymphonySampleImporter : EditorWindow
     /// <returns> コピーした場合はtrue。 </returns>
     private static bool TryImport(SampleEntry sample, bool overwrite)
     {
-        if (sample.IsImported && !overwrite) { return false; }
+        // 一覧を読んだ後に、別バージョンの編集が移されていることがある。今のフォルダの有無で判断する。
+        if (!overwrite && Directory.Exists(sample.Pair.AssetsPath)) { return false; }
 
         // package.json へ宣言しただけの新しいサンプルは、正本がまだ無い。
         if (!Directory.Exists(sample.Pair.PackagePath)) { return false; }

@@ -118,6 +118,38 @@ namespace SymphonyWorkspace.Samples.Tests
             Assert.That(Read(_pair.AssetsPath, "Sample.unity"), Is.EqualTo("scene"));
         }
 
+        /// <summary> コピーの途中で失敗しても、写す先が変わらず、書きかけのフォルダも残らない。 </summary>
+        [Test]
+        public void Export_LockedSourceFile_KeepsPackageAndLeavesNoTemporaryFolder()
+        {
+            _pair.Import();
+            Write(_pair.AssetsPath, "Sample.unity", "edited");
+
+            string lockedPath = Path.Combine(_pair.AssetsPath, "Scripts/A.cs");
+            using (new FileStream(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Throws<IOException>(() => _pair.Export());
+            }
+
+            Assert.That(Read(_pair.PackagePath, "Sample.unity"), Is.EqualTo("scene"));
+            Assert.That(Directory.GetDirectories(_root, "*~"), Is.Empty);
+            Assert.That(_pair.GetState(), Is.EqualTo(SampleStateEnum.EditedInAssets));
+        }
+
+        /// <summary> 置き換えの途中で止まった後は、退避した内容を戻してから始める。 </summary>
+        [Test]
+        public void Export_AfterInterruptedReplace_RestoresPreviousAndSucceeds()
+        {
+            _pair.Import();
+            Write(_pair.AssetsPath, "Sample.unity", "edited");
+            Directory.Move(_pair.PackagePath, _pair.PackagePath + ".previous~");
+
+            _pair.Export();
+
+            Assert.That(Read(_pair.PackagePath, "Sample.unity"), Is.EqualTo("edited"));
+            Assert.That(Directory.GetDirectories(_root, "*~"), Is.Empty);
+        }
+
         /// <summary> 作業用コピーの場所だけを変えた組を作る。 </summary>
         /// <param name="assetsName"> 作業用コピーのフォルダ名。 </param>
         /// <returns> 正本と同期の記録を共有する組。 </returns>

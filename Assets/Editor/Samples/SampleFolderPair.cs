@@ -15,7 +15,9 @@ namespace SymphonyWorkspace.Samples
     /// </remarks>
     public sealed class SampleFolderPair
     {
-        private const string TEMPORARY_SUFFIX = ".writing";
+        // 末尾が「~」のフォルダはUnityが読み込まない。途中で止まって残っても、型が重複しない。
+        private const string TEMPORARY_SUFFIX = ".writing~";
+        private const string PREVIOUS_SUFFIX = ".previous~";
 
         private readonly string _basePath;
 
@@ -75,15 +77,56 @@ namespace SymphonyWorkspace.Samples
 
             // 途中で失敗しても写す先を壊さないよう、隣へ書き終えてから置き換える。
             string temporary = destination + TEMPORARY_SUFFIX;
-            if (Directory.Exists(temporary)) { Directory.Delete(temporary, recursive: true); }
+            string previous = destination + PREVIOUS_SUFFIX;
 
-            CopyDirectory(source, temporary);
-            if (Directory.Exists(destination)) { Directory.Delete(destination, recursive: true); }
+            // 前回の置き換えが途中で止まっていれば、置き換える前の内容へ戻してから始める。
+            if (Directory.Exists(previous) && !Directory.Exists(destination)) { Directory.Move(previous, destination); }
 
-            Directory.Move(temporary, destination);
+            DeleteIfExists(previous);
+            DeleteIfExists(temporary);
+
+            try
+            {
+                CopyDirectory(source, temporary);
+                Replace(temporary, destination, previous);
+            }
+            catch
+            {
+                DeleteIfExists(temporary);
+                throw;
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_basePath)));
             File.WriteAllText(_basePath, ComputeDigest(destination));
+            DeleteIfExists(previous);
+        }
+
+        /// <summary> 写す先を退避してから置き換える。失敗したら退避した内容へ戻す。 </summary>
+        /// <param name="temporary"> 書き終えた新しい内容。 </param>
+        /// <param name="destination"> 写す先。 </param>
+        /// <param name="previous"> 写す先の退避先。 </param>
+        private static void Replace(string temporary, string destination, string previous)
+        {
+            bool hasPrevious = Directory.Exists(destination);
+            if (hasPrevious) { Directory.Move(destination, previous); }
+
+            try
+            {
+                Directory.Move(temporary, destination);
+            }
+            catch
+            {
+                if (hasPrevious) { Directory.Move(previous, destination); }
+
+                throw;
+            }
+        }
+
+        /// <summary> フォルダがあれば中身ごと消す。 </summary>
+        /// <param name="path"> 対象のフォルダ。 </param>
+        private static void DeleteIfExists(string path)
+        {
+            if (Directory.Exists(path)) { Directory.Delete(path, recursive: true); }
         }
 
         /// <summary> フォルダを中身ごと写す。 </summary>

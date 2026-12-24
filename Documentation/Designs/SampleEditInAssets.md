@@ -18,7 +18,7 @@ Issue: [SymphonyWorkspace#64](https://github.com/HIBIKI5201/SymphonyWorkspace/is
 | --- | --- |
 | `Assets/Editor/Samples/SampleFolderPair.cs` | 取り込み先と `Samples~` の比較とコピー |
 | `Assets/Editor/Samples/SampleStateEnum.cs` | 状態の種類 |
-| `Assets/Editor/Samples/Tests/SampleFolderPairTests.cs` | 比較とコピーのテスト7件 |
+| `Assets/Editor/Samples/Tests/SampleFolderPairTests.cs` | 比較とコピーのテスト9件 |
 | `Assets/Editor/Scripts/SymphonySampleImporter.cs` | 状態の表示、書き戻し、編集中のサンプルの保護 |
 | `Assets/Tests/Samples/SampleSceneSmokeTests.cs` | 取り込んだサンプルのシーンを再生するPlayModeテスト |
 
@@ -28,7 +28,7 @@ Issue: [SymphonyWorkspace#64](https://github.com/HIBIKI5201/SymphonyWorkspace/is
 
 ## エラー処理
 
-両方が変わっているときは、上書きの前に確認を出す。版の更新で古い取り込み先を消す前に、書き戻していない編集があれば別の場所へ残す。
+両方が変わっているときは、上書きの前に確認を出す。置き換えは、元のフォルダを退避してから行い、失敗したら戻す。版の更新で古い取り込み先を消す前に、書き戻していない編集があれば別の場所へ残す。
 
 ## 影響範囲
 
@@ -64,7 +64,7 @@ EditModeとPlayMode。どちらもワークスペース側に置く。
 
 ### 検証結果
 
-- `SampleFolderPairTests` 7件を.NETで実行し、すべて成功した。
+- `SampleFolderPairTests` 9件を.NETで実行し、すべて成功した。
 
 ### 未実施の確認
 
