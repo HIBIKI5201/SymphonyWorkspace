@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import json
 import os
 import re
 import shutil
@@ -21,7 +22,11 @@ WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = WORKSPACE_ROOT / "Assets" / "SymphonyFramework"
 DOCUMENTATION_ROOT = PACKAGE_ROOT / "Documentation~"
 MODULES_ROOT = DOCUMENTATION_ROOT / "Modules"
+VIDEOS_MANIFEST = DOCUMENTATION_ROOT / "videos.json"
 HTML_ROOT = DOCUMENTATION_ROOT / "Html"
+ASSETS_ROOT = HTML_ROOT / "assets"
+DOCS_JS_OUTPUT = ASSETS_ROOT / "docs.js"
+SEARCH_INDEX_OUTPUT = ASSETS_ROOT / "search-index.js"
 DIAGRAMS_ROOT = HTML_ROOT / "Diagrams"
 INDEX_OUTPUT = HTML_ROOT / "index.html"
 # 索引の正本。存在する場合は他の文書と同じ経路で変換し、組み立ては行わない。
@@ -98,6 +103,7 @@ STYLE = """
   --accent: #ab7df8;
   --accent-soft: rgba(171, 125, 248, 0.14);
   --accent-border: rgba(171, 125, 248, 0.45);
+  --ok: #3fb950;
 }
 * { box-sizing: border-box; }
 body {
@@ -118,7 +124,7 @@ body {
   border-bottom: 2px solid var(--accent);
 }
 .site-header-inner {
-  max-width: 68rem;
+  max-width: 78rem;
   margin: 0 auto;
   padding: 0.7rem 1.5rem;
   display: flex;
@@ -194,9 +200,7 @@ body {
   background: var(--accent-soft);
   font-weight: 600;
 }
-.nav-dropdown {
-  position: relative;
-}
+.nav-dropdown { position: relative; }
 .nav-dropdown-menu {
   position: absolute;
   top: calc(100% + 0.4rem);
@@ -235,10 +239,111 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
-.doc-main {
-  max-width: 58rem;
+.site-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.83rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.site-search-btn:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.site-search-btn kbd {
+  padding: 0.08rem 0.38rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+.doc-layout {
+  max-width: 78rem;
   margin: 0 auto;
-  padding: 2.25rem 1.5rem 5rem;
+  padding: 2rem 1.5rem 5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15.5rem;
+  gap: 2.25rem;
+  align-items: start;
+}
+.doc-main {
+  min-width: 0;
+  max-width: 58rem;
+}
+.doc-toc {
+  position: sticky;
+  top: 4.5rem;
+  max-height: calc(100vh - 5.5rem);
+  overflow-y: auto;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.doc-toc-title {
+  margin: 0 0 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.doc-toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-toc li { margin: 0.2rem 0; }
+.doc-toc li.toc-h3 { padding-left: 0.85rem; }
+.doc-toc a {
+  display: block;
+  padding: 0.2rem 0.4rem;
+  border-left: 2px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.doc-toc a:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+  text-decoration: none;
+}
+.doc-toc a.is-active {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.doc-toc-mobile {
+  display: none;
+  margin: 0 0 1.25rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.doc-toc-mobile summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--fg);
+}
+.doc-toc-mobile ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.85rem;
 }
 .doc-breadcrumb {
   display: flex;
@@ -278,6 +383,24 @@ h2 {
 }
 h3 { font-size: 1.18rem; }
 h4, h5, h6 { font-size: 1.05rem; }
+.heading-anchor {
+  margin-left: 0.45rem;
+  font-size: 0.85em;
+  font-weight: 500;
+  color: var(--muted);
+  opacity: 0;
+  text-decoration: none;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+h2:hover .heading-anchor,
+h3:hover .heading-anchor,
+.heading-anchor:focus-visible {
+  opacity: 1;
+}
+.heading-anchor:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
 a {
   color: var(--link);
   text-decoration: none;
@@ -300,6 +423,55 @@ code {
   border-radius: 5px;
   font-family: ui-monospace, "Cascadia Mono", Consolas, "Noto Sans Mono", monospace;
   font-size: 0.88em;
+}
+.code-block {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0.75rem;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.code-lang {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.code-copy-btn {
+  padding: 0.15rem 0.55rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.code-copy-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+.code-copy-btn.is-copied {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.code-block pre {
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  border: 0;
+  border-radius: 0;
+  overflow-x: auto;
+  line-height: 1.55;
 }
 pre {
   margin: 1rem 0;
@@ -358,20 +530,621 @@ thead th {
   border-right-color: rgba(13, 17, 23, 0.18);
 }
 tbody tr:hover td { background: var(--surface-hover); }
+.video-guide {
+  margin: 1.5rem 0 2rem;
+  padding: 1rem 1.15rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+}
+.video-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.video-guide-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: var(--fg);
+}
+.video-ep-badge {
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.video-role-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.video-embed-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #090d12;
+}
+.video-embed-frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.video-placeholder {
+  width: 100%;
+  height: 100%;
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+  background: radial-gradient(circle at top right, rgba(171, 125, 248, 0.16), transparent 60%), #0b0f15;
+}
+.video-placeholder-status {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+.video-placeholder-heading {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--fg);
+}
+.video-placeholder-summary {
+  max-width: 34rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.video-guide-actions {
+  margin-top: 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.video-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--link);
+  text-decoration: none;
+  font-weight: 600;
+}
+.video-ext-link:hover {
+  border-color: var(--link);
+  text-decoration: none;
+}
+.doc-pager {
+  margin-top: 3rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+.doc-pager-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.8rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.doc-pager-link:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+  text-decoration: none;
+}
+.doc-pager-link.is-next { text-align: right; }
+.doc-pager-dir { font-size: 0.74rem; color: var(--muted); }
+.doc-pager-title { font-size: 0.95rem; font-weight: 700; color: var(--fg); }
+.doc-pager-spacer { min-height: 1px; }
+.search-modal[hidden] { display: none; }
+.search-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6vh 1rem 2rem;
+}
+.search-dialog {
+  width: 100%;
+  max-width: 42rem;
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+.search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.search-input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.98rem;
+  font-family: inherit;
+}
+.search-close-btn {
+  padding: 0.2rem 0.55rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.search-results {
+  overflow-y: auto;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.search-result-item {
+  display: block;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--fg);
+  border: 1px solid transparent;
+}
+.search-result-item:hover,
+.search-result-item.is-selected {
+  background: var(--surface-hover);
+  border-color: var(--accent-border);
+  text-decoration: none;
+}
+.search-result-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.search-result-cat {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.search-result-snippet {
+  margin-top: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.search-results mark {
+  background: rgba(171, 125, 248, 0.35);
+  color: #ffffff;
+  border-radius: 3px;
+  padding: 0 0.12rem;
+}
+.search-empty {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.copy-toast {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  z-index: 600;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  color: var(--fg);
+  font-size: 0.82rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.copy-toast.is-visible { opacity: 1; }
 .source-note {
-  margin-top: 3.5rem;
+  margin-top: 3rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 0.8rem;
 }
+@media (max-width: 1120px) {
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.75rem 1.25rem 4rem;
+  }
+  .doc-toc { display: none; }
+  .doc-toc-mobile { display: block; }
+}
 @media (max-width: 720px) {
   .site-header-inner { padding: 0.65rem 1rem; }
   .site-nav { width: 100%; }
-  .doc-main { padding: 1.5rem 1rem 4rem; }
+  .doc-layout { padding: 1.35rem 1rem 3.5rem; }
+  .doc-pager { grid-template-columns: 1fr; }
   h1 { font-size: 1.65rem; }
   h2 { font-size: 1.25rem; }
 }
+"""
+
+DOCS_JS = r"""(function () {
+  "use strict";
+
+  var rootPrefix = document.body.getAttribute("data-root-prefix") || "./";
+  var toastTimer = null;
+
+  function showToast(message) {
+    var toast = document.getElementById("copy-toast");
+    if (!toast) { return; }
+    toast.textContent = message;
+    toast.classList.add("is-visible");
+    if (toastTimer) { clearTimeout(toastTimer); }
+    toastTimer = setTimeout(function () {
+      toast.classList.remove("is-visible");
+    }, 1500);
+  }
+
+  function copyText(text, onDone) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onDone, function () {
+        fallbackCopy(text, onDone);
+      });
+    } else {
+      fallbackCopy(text, onDone);
+    }
+  }
+
+  function fallbackCopy(text, onDone) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(area);
+    onDone();
+  }
+
+  // 1. Code copy buttons
+  document.addEventListener("click", function (event) {
+    var btn = event.target.closest(".code-copy-btn");
+    if (btn) {
+      var block = btn.closest(".code-block");
+      var codeEl = block ? block.querySelector("pre code") : null;
+      if (!codeEl) { return; }
+      copyText(codeEl.textContent || "", function () {
+        var prev = btn.textContent;
+        btn.textContent = "Copied!";
+        btn.classList.add("is-copied");
+        showToast("コードをコピーしました");
+        setTimeout(function () {
+          btn.textContent = prev;
+          btn.classList.remove("is-copied");
+        }, 1400);
+      });
+      return;
+    }
+
+    var anchor = event.target.closest(".heading-anchor");
+    if (anchor) {
+      var hash = anchor.getAttribute("href") || "";
+      var base = window.location.href.split("#")[0];
+      copyText(base + hash, function () {
+        showToast("セクションリンクをコピーしました");
+      });
+    }
+  });
+
+  // 2. Close header dropdowns on outside click
+  document.addEventListener("click", function (event) {
+    var openMenus = document.querySelectorAll(".nav-dropdown[open]");
+    for (var i = 0; i < openMenus.length; i++) {
+      if (!openMenus[i].contains(event.target)) {
+        openMenus[i].removeAttribute("open");
+      }
+    }
+  });
+
+  // 3. Offline file:// fallback for embedded YouTube iframes
+  if (window.location.protocol === "file:") {
+    var frames = document.querySelectorAll(".video-embed-frame[data-youtube-id]");
+    for (var f = 0; f < frames.length; f++) {
+      var box = frames[f];
+      var yid = box.getAttribute("data-youtube-id");
+      if (!yid) { continue; }
+      var url = box.getAttribute("data-youtube-url") || ("https://www.youtube.com/watch?v=" + yid);
+      var title = box.getAttribute("data-video-title") || "解説動画";
+      var ep = box.getAttribute("data-video-episode") || "";
+      box.innerHTML =
+        '<div class="video-placeholder">' +
+        '<span class="video-placeholder-status">ローカル閲覧モード（ブラウザで再生）</span>' +
+        '<div class="video-placeholder-heading">' + escapeHtml((ep ? ep + " " : "") + title) + "</div>" +
+        '<p class="video-placeholder-summary">Unity同梱HTML（file://）からは埋め込み再生できない場合があります。下のリンクからYouTubeで開いてください。</p>' +
+        '<a class="video-ext-link" href="' + escapeAttr(url) + '" target="_blank" rel="noopener noreferrer">YouTubeで開く</a>' +
+        "</div>";
+    }
+  }
+
+  // 4. TOC active heading highlight
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".doc-toc a[href^='#']"));
+  if (tocLinks.length > 0) {
+    var targets = tocLinks.map(function (link) {
+      var id = decodeURIComponent(link.getAttribute("href").slice(1));
+      return { link: link, el: document.getElementById(id) };
+    }).filter(function (item) { return item.el !== null; });
+
+    function updateActiveToc() {
+      var scrollY = window.scrollY + 110;
+      var active = targets[0];
+      for (var i = 0; i < targets.length; i++) {
+        if (targets[i].el.offsetTop <= scrollY) {
+          active = targets[i];
+        }
+      }
+      for (var j = 0; j < tocLinks.length; j++) {
+        tocLinks[j].classList.remove("is-active");
+      }
+      if (active) {
+        active.link.classList.add("is-active");
+      }
+    }
+
+    window.addEventListener("scroll", updateActiveToc, { passive: true });
+    updateActiveToc();
+  }
+
+  // 5. Offline full-text search modal (Ctrl+K / Cmd+K / '/')
+  var modal = document.getElementById("search-modal");
+  var input = document.getElementById("search-input");
+  var resultsEl = document.getElementById("search-results");
+  var openBtn = document.getElementById("open-search-btn");
+  var closeBtn = document.getElementById("search-close-btn");
+  var selectedIdx = -1;
+  var currentMatches = [];
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function escapeAttr(str) {
+    return escapeHtml(str);
+  }
+
+  function highlightTerm(text, terms) {
+    var escaped = escapeHtml(text);
+    for (var i = 0; i < terms.length; i++) {
+      var term = terms[i];
+      if (!term) { continue; }
+      var re = new RegExp("(" + term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+      escaped = escaped.replace(re, "<mark>$1</mark>");
+    }
+    return escaped;
+  }
+
+  function openSearch() {
+    if (!modal) { return; }
+    modal.hidden = false;
+    input.value = "";
+    renderResults("");
+    setTimeout(function () { input.focus(); }, 20);
+  }
+
+  function closeSearch() {
+    if (!modal) { return; }
+    modal.hidden = true;
+    selectedIdx = -1;
+  }
+
+  function buildSnippet(text, terms) {
+    if (!text) { return ""; }
+    var lower = text.toLowerCase();
+    var pos = -1;
+    for (var i = 0; i < terms.length; i++) {
+      var idx = lower.indexOf(terms[i]);
+      if (idx >= 0 && (pos < 0 || idx < pos)) { pos = idx; }
+    }
+    var start = Math.max(0, pos - 32);
+    var slice = text.slice(start, start + 115);
+    return (start > 0 ? "..." : "") + slice + (start + 115 < text.length ? "..." : "");
+  }
+
+  function renderResults(rawQuery) {
+    if (!resultsEl) { return; }
+    var index = window.SYMPHONY_SEARCH_INDEX || [];
+    var query = rawQuery.trim().toLowerCase();
+    if (!query) {
+      currentMatches = [];
+      resultsEl.innerHTML =
+        '<div class="search-empty">型名・メソッド名・機能ID・エラー名・キーワードを入力してください（例: <code>LoadAsync</code>, <code>NotRegisteredException</code>, <code>Lobby</code>）。</div>';
+      return;
+    }
+
+    var terms = query.split(/\s+/).filter(Boolean);
+    var scored = [];
+
+    for (var d = 0; d < index.length; d++) {
+      var doc = index[d];
+      var docTitleLower = doc.title.toLowerCase();
+      var sections = doc.sections || [];
+      for (var s = 0; s < sections.length; s++) {
+        var sec = sections[s];
+        var headLower = sec.title.toLowerCase();
+        var bodyLower = sec.text.toLowerCase();
+        var allMatch = true;
+        var score = 0;
+
+        for (var t = 0; t < terms.length; t++) {
+          var term = terms[t];
+          var inDoc = docTitleLower.indexOf(term) >= 0;
+          var inHead = headLower.indexOf(term) >= 0;
+          var inBody = bodyLower.indexOf(term) >= 0;
+          if (!inDoc && !inHead && !inBody) {
+            allMatch = false;
+            break;
+          }
+          if (inDoc) { score += 8; }
+          if (inHead) { score += 10; }
+          if (inBody) { score += 3; }
+        }
+
+        if (allMatch) {
+          scored.push({
+            score: score,
+            docTitle: doc.title,
+            category: doc.category,
+            path: doc.path,
+            secId: sec.id,
+            secTitle: sec.title,
+            snippet: buildSnippet(sec.text, terms),
+            terms: terms
+          });
+        }
+      }
+    }
+
+    scored.sort(function (a, b) { return b.score - a.score; });
+    currentMatches = scored.slice(0, 24);
+    selectedIdx = currentMatches.length > 0 ? 0 : -1;
+
+    if (currentMatches.length === 0) {
+      resultsEl.innerHTML = '<div class="search-empty">該当する項目が見つかりませんでした。</div>';
+      return;
+    }
+
+    var htmlParts = [];
+    for (var i = 0; i < currentMatches.length; i++) {
+      var m = currentMatches[i];
+      var href = rootPrefix + m.path + (m.secId ? "#" + m.secId : "");
+      var headingLabel = m.secTitle && m.secTitle !== m.docTitle ? (m.docTitle + " > " + m.secTitle) : m.docTitle;
+      htmlParts.push(
+        '<a class="search-result-item' + (i === 0 ? " is-selected" : "") + '" href="' + escapeAttr(href) + '" data-idx="' + i + '">' +
+        '<div class="search-result-head">' +
+        '<span class="search-result-cat">' + escapeHtml(m.category) + "</span>" +
+        "<span>" + highlightTerm(headingLabel, m.terms) + "</span>" +
+        "</div>" +
+        (m.snippet ? '<div class="search-result-snippet">' + highlightTerm(m.snippet, m.terms) + "</div>" : "") +
+        "</a>"
+      );
+    }
+    resultsEl.innerHTML = htmlParts.join("");
+  }
+
+  function updateSelection() {
+    var items = resultsEl.querySelectorAll(".search-result-item");
+    for (var i = 0; i < items.length; i++) {
+      if (i === selectedIdx) {
+        items[i].classList.add("is-selected");
+        items[i].scrollIntoView({ block: "nearest" });
+      } else {
+        items[i].classList.remove("is-selected");
+      }
+    }
+  }
+
+  if (openBtn) { openBtn.addEventListener("click", openSearch); }
+  if (closeBtn) { closeBtn.addEventListener("click", closeSearch); }
+  if (modal) {
+    modal.addEventListener("click", function (event) {
+      if (event.target === modal) { closeSearch(); }
+    });
+  }
+  if (resultsEl) {
+    resultsEl.addEventListener("click", function (event) {
+      if (event.target.closest(".search-result-item")) { closeSearch(); }
+    });
+  }
+  if (input) {
+    input.addEventListener("input", function () {
+      renderResults(input.value);
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowDown" && currentMatches.length > 0) {
+        event.preventDefault();
+        selectedIdx = (selectedIdx + 1) % currentMatches.length;
+        updateSelection();
+      } else if (event.key === "ArrowUp" && currentMatches.length > 0) {
+        event.preventDefault();
+        selectedIdx = (selectedIdx - 1 + currentMatches.length) % currentMatches.length;
+        updateSelection();
+      } else if (event.key === "Enter" && selectedIdx >= 0) {
+        var active = resultsEl.querySelector('.search-result-item[data-idx="' + selectedIdx + '"]');
+        if (active) {
+          closeSearch();
+          window.location.href = active.getAttribute("href");
+        }
+      }
+    });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (modal && modal.hidden) { openSearch(); } else { closeSearch(); }
+      return;
+    }
+    if (event.key === "/" && modal && modal.hidden) {
+      var tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+      if (tag !== "input" && tag !== "textarea") {
+        event.preventDefault();
+        openSearch();
+      }
+      return;
+    }
+    if (event.key === "Escape" && modal && !modal.hidden) {
+      closeSearch();
+    }
+  });
+})();
 """
 
 
@@ -414,6 +1187,7 @@ class Document:
     title: str = ""
     slugs: set[str] = field(default_factory=set)
     heading_slugs: list[str] = field(default_factory=list)
+    headings: list[tuple[int, str, str]] = field(default_factory=list)
 
 
 def collect_documents() -> list[Document]:
@@ -432,12 +1206,54 @@ def collect_documents() -> list[Document]:
     return documents
 
 
-def slugify(text: str) -> str:
-    """GitHubと同じ規則で見出しのidを作る。"""
-    plain = CODE_SPAN_PATTERN.sub(r"\1", text)
+def load_videos_manifest(
+    registry: dict[Path, Document],
+) -> tuple[dict[str, str], dict[Path, dict[str, str]]]:
+    """videos.json を読み込み、ドキュメントごとの動画定義へ解決する。"""
+    if not VIDEOS_MANIFEST.exists():
+        return {}, {}
+
+    try:
+        data = json.loads(VIDEOS_MANIFEST.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise DocumentError(VIDEOS_MANIFEST, error.lineno, f"JSONを解釈できません: {error.msg}")
+
+    meta = {
+        "channelUrl": str(data.get("channelUrl", "")).strip(),
+        "playlistUrl": str(data.get("playlistUrl", "")).strip(),
+        "docsBaseUrl": str(data.get("docsBaseUrl", "")).strip(),
+    }
+
+    by_source: dict[Path, dict[str, str]] = {}
+    for key, entry in (data.get("videos") or {}).items():
+        target_md = (DOCUMENTATION_ROOT / f"{key}.md").resolve()
+        if target_md not in registry:
+            raise DocumentError(
+                VIDEOS_MANIFEST,
+                1,
+                f"videos.json のキー '{key}' に対応する文書が見つかりません: {target_md}",
+            )
+        by_source[target_md] = {
+            "episode": str(entry.get("episode", "")).strip(),
+            "title": str(entry.get("title", "")).strip(),
+            "duration": str(entry.get("duration", "")).strip(),
+            "summary": str(entry.get("summary", "")).strip(),
+            "youtubeId": str(entry.get("youtubeId", "")).strip(),
+        }
+
+    return meta, by_source
+
+
+def plain_heading_text(raw_heading: str) -> str:
+    plain = CODE_SPAN_PATTERN.sub(r"\1", raw_heading)
     plain = LINK_PATTERN.sub(r"\1", plain)
     plain = BOLD_PATTERN.sub(r"\1", plain)
-    plain = plain.strip().lower()
+    return plain.strip()
+
+
+def slugify(text: str) -> str:
+    """GitHubと同じ規則で見出しのidを作る。"""
+    plain = plain_heading_text(text).lower()
     plain = re.sub(r"[^\w\s-]", "", plain, flags=re.UNICODE)
     return re.sub(r"\s+", "-", plain.strip())
 
@@ -464,25 +1280,63 @@ def index_headings(document: Document) -> None:
         if not match:
             continue
 
+        level = len(match.group(1))
+        plain = plain_heading_text(match.group(2))
         base = slugify(match.group(2))
         count = assigned.get(base, 0)
         assigned[base] = count + 1
         slug = base if count == 0 else f"{base}-{count}"
         document.heading_slugs.append(slug)
         document.slugs.add(slug)
+        document.headings.append((level, slug, plain))
 
-        if not document.title and len(match.group(1)) == 1:
-            document.title = CODE_SPAN_PATTERN.sub(r"\1", match.group(2))
+        if not document.title and level == 1:
+            document.title = plain
 
     if not document.title:
         document.title = document.source.stem
 
 
+def strip_markdown_for_search(text: str) -> str:
+    text = CODE_SPAN_PATTERN.sub(r"\1", text)
+    text = LINK_PATTERN.sub(r"\1", text)
+    text = BOLD_PATTERN.sub(r"\1", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 class Renderer:
-    def __init__(self, document: Document, registry: dict[Path, Document]) -> None:
+    def __init__(
+        self,
+        document: Document,
+        registry: dict[Path, Document],
+        video_meta: dict[str, str] | None = None,
+        video_entry: dict[str, str] | None = None,
+    ) -> None:
         self._document = document
         self._registry = registry
+        self._video_meta = video_meta or {}
+        self._video_entry = video_entry
         self._heading_index = 0
+        self._video_inserted = False
+        self.search_sections: list[dict[str, str]] = []
+        self._current_section: dict[str, str] | None = None
+
+    # ------------------------------------------------------------------ search helpers
+
+    def start_search_section(self, slug: str, title: str) -> None:
+        self._current_section = {"id": slug, "title": title, "text": ""}
+        self.search_sections.append(self._current_section)
+
+    def append_search_text(self, text: str) -> None:
+        if not text:
+            return
+        if self._current_section is None:
+            self.start_search_section("", self._document.title)
+        existing = self._current_section["text"]
+        if len(existing) >= 900:
+            return
+        joined = f"{existing} {text}".strip() if existing else text.strip()
+        self._current_section["text"] = joined[:900]
 
     # ------------------------------------------------------------------ inline
 
@@ -570,10 +1424,13 @@ class Renderer:
 
     def render_document(self) -> str:
         lines = iterate_content_lines(self._document.source.read_text(encoding="utf-8"))
-        body = self.render_blocks(lines)
+        body = self.render_blocks(lines, top_level=True)
+        if self._video_entry and not self._video_inserted:
+            body += "\n" + self.render_video_guide(self._video_entry)
+            self._video_inserted = True
         return self.wrap(body)
 
-    def render_blocks(self, lines: list[tuple[int, str]]) -> str:
+    def render_blocks(self, lines: list[tuple[int, str]], top_level: bool = False) -> str:
         parts: list[str] = []
         index = 0
 
@@ -592,9 +1449,22 @@ class Renderer:
             heading = HEADING_PATTERN.match(raw)
             if heading:
                 level = len(heading.group(1))
+                if top_level and level == 2 and self._video_entry and not self._video_inserted:
+                    parts.append(self.render_video_guide(self._video_entry))
+                    self._video_inserted = True
                 slug = self.next_slug()
                 content = self.render_inline(heading.group(2), line_number)
-                parts.append(f'<h{level} id="{html.escape(slug, quote=True)}">{content}</h{level}>')
+                anchor_html = ""
+                if level in (2, 3):
+                    anchor_html = (
+                        f'<a class="heading-anchor" href="#{html.escape(slug, quote=True)}" '
+                        'aria-label="このセクションへのリンクをコピー">#</a>'
+                    )
+                parts.append(
+                    f'<h{level} id="{html.escape(slug, quote=True)}">{content}{anchor_html}</h{level}>'
+                )
+                if top_level and level in (1, 2, 3):
+                    self.start_search_section(slug, plain_heading_text(heading.group(2)))
                 index += 1
                 continue
 
@@ -637,9 +1507,19 @@ class Renderer:
             parts.append(self.mermaid_figure("\n".join(collected)))
             return index
 
+        raw_code = "\n".join(collected)
+        self.append_search_text(re.sub(r"\s+", " ", raw_code))
         code_class = f' class="language-{html.escape(language, quote=True)}"' if language else ""
-        body = html.escape("\n".join(collected))
-        parts.append(f"<pre><code{code_class}>{body}</code></pre>")
+        lang_label = html.escape(language or "text")
+        body = html.escape(raw_code)
+        parts.append(
+            '<div class="code-block">'
+            f'<div class="code-block-header"><span class="code-lang">{lang_label}</span>'
+            '<button type="button" class="code-copy-btn" aria-label="コードをコピー">Copy</button>'
+            "</div>"
+            f"<pre><code{code_class}>{body}</code></pre>"
+            "</div>"
+        )
         return index
 
     def mermaid_figure(self, source: str) -> str:
@@ -677,6 +1557,10 @@ class Renderer:
         while index < len(lines) and lines[index][1].strip().startswith("|"):
             rows.append((lines[index][0], self.split_row(lines[index][1])))
             index += 1
+
+        self.append_search_text(" ".join(strip_markdown_for_search(c) for c in header_cells))
+        for _, cells in rows:
+            self.append_search_text(" ".join(strip_markdown_for_search(c) for c in cells))
 
         head = "".join(
             f"<th>{self.render_inline(cell, header_line)}</th>" for cell in header_cells
@@ -779,7 +1663,7 @@ class Renderer:
             for number, raw in content_lines[1:]
         ]
 
-        rendered = self.render_blocks(normalized)
+        rendered = self.render_blocks(normalized, top_level=False)
         single_paragraph = rendered.startswith("<p>") and rendered.count("<p>") == 1
         if single_paragraph and rendered.endswith("</p>"):
             return rendered[3:-4]
@@ -805,8 +1689,139 @@ class Renderer:
             index += 1
 
         text = " ".join(collected) if len(collected) > 1 else collected[0]
+        self.append_search_text(strip_markdown_for_search(text))
         parts.append(f"<p>{self.render_inline(text, start_line)}</p>")
         return index
+
+    # -------------------------------------------------------------------- page widgets
+
+    def render_video_guide(self, entry: dict[str, str]) -> str:
+        episode = entry.get("episode", "")
+        title = entry.get("title", "")
+        duration = entry.get("duration", "")
+        summary = entry.get("summary", "")
+        youtube_id = entry.get("youtubeId", "")
+        channel_url = self._video_meta.get("channelUrl", "")
+        playlist_url = self._video_meta.get("playlistUrl", "")
+
+        ep_badge = f'<span class="video-ep-badge">{html.escape(episode)}</span>' if episode else ""
+        dur_text = f"（{html.escape(duration)}）" if duration else ""
+
+        if youtube_id:
+            watch_url = f"https://www.youtube.com/watch?v={urllib.parse.quote(youtube_id)}"
+            embed_url = f"https://www.youtube-nocookie.com/embed/{urllib.parse.quote(youtube_id)}?rel=0"
+            frame_inner = (
+                f'<iframe src="{html.escape(embed_url, quote=True)}" '
+                f'title="{html.escape(title or "解説動画", quote=True)}" '
+                'loading="lazy" '
+                'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" '
+                'allowfullscreen></iframe>'
+            )
+            frame_attrs = (
+                f' data-youtube-id="{html.escape(youtube_id, quote=True)}"'
+                f' data-youtube-url="{html.escape(watch_url, quote=True)}"'
+                f' data-video-title="{html.escape(title, quote=True)}"'
+                f' data-video-episode="{html.escape(episode, quote=True)}"'
+            )
+            action_link = (
+                f'<a class="video-ext-link" href="{html.escape(watch_url, quote=True)}" '
+                'target="_blank" rel="noopener noreferrer">YouTube で開く</a>'
+            )
+        else:
+            frame_attrs = ""
+            heading_text = f"{episode} {title}".strip()
+            frame_inner = (
+                '<div class="video-placeholder">'
+                '<span class="video-placeholder-status">解説動画 埋め込み枠（YouTube 公開待ち）</span>'
+                f'<div class="video-placeholder-heading">{html.escape(heading_text)}</div>'
+                f'<p class="video-placeholder-summary">{html.escape(summary)}</p>'
+                "</div>"
+            )
+            fallback_url = playlist_url or channel_url
+            if fallback_url:
+                action_link = (
+                    f'<a class="video-ext-link" href="{html.escape(fallback_url, quote=True)}" '
+                    'target="_blank" rel="noopener noreferrer">解説動画シリーズ</a>'
+                )
+            else:
+                action_link = "<span>YouTube 公開後に自動埋め込み</span>"
+
+        return (
+            '<section class="video-guide" aria-label="解説動画ガイド">'
+            '<div class="video-guide-header">'
+            f'<div class="video-guide-title">{ep_badge}<span>動画で全体像を掴む{dur_text}</span></div>'
+            '<span class="video-role-note">動画＝2〜3分の全体像 ／ このページ＝API仕様・実践レシピ・逆引き正本</span>'
+            "</div>"
+            f'<div class="video-embed-frame"{frame_attrs}>{frame_inner}</div>'
+            '<div class="video-guide-actions">'
+            f'<span>{html.escape(summary)}</span>'
+            f"{action_link}"
+            "</div>"
+            "</section>"
+        )
+
+    def render_toc_items(self) -> list[str]:
+        items: list[str] = []
+        for level, slug, text in self._document.headings:
+            if level not in (2, 3):
+                continue
+            cls = ' class="toc-h3"' if level == 3 else ""
+            href = f"#{html.escape(slug, quote=True)}"
+            items.append(f'<li{cls}><a href="{href}">{html.escape(text)}</a></li>')
+        return items
+
+    def render_desktop_toc(self) -> str:
+        items = self.render_toc_items()
+        if not items:
+            return ""
+        return (
+            '<aside class="doc-toc" aria-label="ページ内目次">'
+            '<p class="doc-toc-title">On This Page</p>'
+            f'<ul>{"".join(items)}</ul>'
+            "</aside>"
+        )
+
+    def render_mobile_toc(self) -> str:
+        items = self.render_toc_items()
+        if not items:
+            return ""
+        return (
+            '<details class="doc-toc-mobile">'
+            "<summary>目次（このページの内容）</summary>"
+            f'<ul>{"".join(items)}</ul>'
+            "</details>"
+        )
+
+    def render_prev_next(self) -> str:
+        if self._document.source.parent != MODULES_ROOT.resolve():
+            return ""
+        stem = self._document.source.stem
+        if stem not in MODULE_ORDER:
+            return ""
+        idx = MODULE_ORDER.index(stem)
+        prev_html = '<div class="doc-pager-spacer"></div>'
+        next_html = '<div class="doc-pager-spacer"></div>'
+
+        if idx > 0:
+            prev_doc = self._registry[(MODULES_ROOT / f"{MODULE_ORDER[idx - 1]}.md").resolve()]
+            prev_href = html.escape(self.relative_to_output(prev_doc.output), quote=True)
+            prev_html = (
+                f'<a class="doc-pager-link" href="{prev_href}">'
+                '<span class="doc-pager-dir">← 前のモジュール</span>'
+                f'<span class="doc-pager-title">{html.escape(prev_doc.title)}</span>'
+                "</a>"
+            )
+        if idx + 1 < len(MODULE_ORDER):
+            next_doc = self._registry[(MODULES_ROOT / f"{MODULE_ORDER[idx + 1]}.md").resolve()]
+            next_href = html.escape(self.relative_to_output(next_doc.output), quote=True)
+            next_html = (
+                f'<a class="doc-pager-link is-next" href="{next_href}">'
+                '<span class="doc-pager-dir">次のモジュール →</span>'
+                f'<span class="doc-pager-title">{html.escape(next_doc.title)}</span>'
+                "</a>"
+            )
+
+        return f'<nav class="doc-pager" aria-label="モジュール移動">{prev_html}{next_html}</nav>'
 
     # -------------------------------------------------------------------- page
 
@@ -854,6 +1869,11 @@ class Renderer:
                 f'<a class="site-nav-link" href="{html.escape(REPOSITORY_URL, quote=True)}" '
                 'target="_blank" rel="noopener noreferrer">GitHub</a>'
             ),
+            (
+                '<button type="button" class="site-search-btn" id="open-search-btn" '
+                'aria-label="ドキュメントを検索 (Ctrl+K)">'
+                '<span>検索</span><kbd>Ctrl K</kbd></button>'
+            ),
         ]
         return (
             '<header class="site-header">'
@@ -879,19 +1899,38 @@ class Renderer:
 
     def wrap(self, body: str) -> str:
         source_relative = self._document.source.relative_to(WORKSPACE_ROOT).as_posix()
+        root_prefix = "../" if self._document.source.parent == MODULES_ROOT.resolve() else "./"
         return render_page(
             title=self._document.title,
             source_relative=source_relative,
+            root_prefix=root_prefix,
             header=self.render_header(),
             breadcrumb=self.render_breadcrumb(),
+            mobile_toc=self.render_mobile_toc(),
+            desktop_toc=self.render_desktop_toc(),
+            prev_next=self.render_prev_next(),
             body=body,
         )
 
 
 def render_page(
-    title: str, source_relative: str, header: str, breadcrumb: str, body: str
+    title: str,
+    source_relative: str,
+    root_prefix: str,
+    header: str,
+    breadcrumb: str,
+    mobile_toc: str,
+    desktop_toc: str,
+    prev_next: str,
+    body: str,
 ) -> str:
     breadcrumb_block = f"{breadcrumb}\n" if breadcrumb else ""
+    mobile_toc_block = f"{mobile_toc}\n" if mobile_toc else ""
+    desktop_toc_block = f"\n{desktop_toc}" if desktop_toc else ""
+    prev_next_block = f"\n{prev_next}" if prev_next else ""
+    search_index_src = html.escape(f"{root_prefix}assets/search-index.js", quote=True)
+    docs_js_src = html.escape(f"{root_prefix}assets/docs.js", quote=True)
+
     return f"""<!DOCTYPE html>
 <!-- {GENERATED_MARKER} from {source_relative}. Do not edit. -->
 <html lang="ja">
@@ -901,15 +1940,37 @@ def render_page(
 <title>{html.escape(title)} — Symphony Framework</title>
 <style>{STYLE}</style>
 </head>
-<body>
+<body data-root-prefix="{html.escape(root_prefix, quote=True)}">
 {header}
+<div class="doc-layout">
 <main class="doc-main">
-{breadcrumb_block}{body}
+{breadcrumb_block}{mobile_toc_block}{body}{prev_next_block}
 <p class="source-note">この文書は <code>{html.escape(source_relative)}</code> から生成しています。編集は正本のMarkdownへ行ってください。</p>
-</main>
+</main>{desktop_toc_block}
+</div>
+<div class="search-modal" id="search-modal" hidden role="dialog" aria-modal="true" aria-label="ドキュメント検索">
+<div class="search-dialog">
+<div class="search-input-row">
+<input type="search" id="search-input" class="search-input" placeholder="API名・型名・例外名・機能ID・キーワードで検索..." autocomplete="off" />
+<button type="button" id="search-close-btn" class="search-close-btn">Esc</button>
+</div>
+<div class="search-results" id="search-results"></div>
+</div>
+</div>
+<div class="copy-toast" id="copy-toast" aria-live="polite"></div>
+<script src="{search_index_src}"></script>
+<script src="{docs_js_src}"></script>
 </body>
 </html>
 """
+
+
+def classify_document_category(document: Document) -> str:
+    if document.source.parent == MODULES_ROOT.resolve():
+        return "Module"
+    if document.source.stem in ("AgentUsage", "AgentVerification"):
+        return "AI Agent"
+    return "Guide"
 
 
 def build() -> dict[Path, str]:
@@ -919,16 +1980,39 @@ def build() -> dict[Path, str]:
         index_headings(document)
 
     registry = {document.source: document for document in documents}
+    video_meta, videos_by_source = load_videos_manifest(registry)
     rendered: dict[Path, str] = {}
+    search_entries: list[dict[str, object]] = []
 
     for document in documents:
-        rendered[document.output] = Renderer(document, registry).render_document()
+        renderer = Renderer(
+            document,
+            registry,
+            video_meta=video_meta,
+            video_entry=videos_by_source.get(document.source),
+        )
+        rendered[document.output] = renderer.render_document()
+        rel_html = os.path.relpath(document.output, HTML_ROOT.resolve()).replace("\\", "/")
+        search_entries.append(
+            {
+                "title": document.title,
+                "path": rel_html,
+                "category": classify_document_category(document),
+                "sections": renderer.search_sections,
+            }
+        )
 
     # **索引の欠落はここで止める。** 生成自体はリンクが漏れていても成功するため、
     # 検査を後段へ回すと「作ったのに読まれない文書」が黙って増える。
     problems = check_module_links()
     if problems:
         raise IndexLinkError("\n".join(problems))
+
+    rendered[DOCS_JS_OUTPUT.resolve()] = f"// {GENERATED_MARKER}. Do not edit.\n{DOCS_JS}"
+    payload = json.dumps(search_entries, ensure_ascii=False, separators=(",", ":"))
+    rendered[SEARCH_INDEX_OUTPUT.resolve()] = (
+        f"// {GENERATED_MARKER}. Do not edit.\nwindow.SYMPHONY_SEARCH_INDEX = {payload};\n"
+    )
 
     return rendered
 
@@ -943,7 +2027,7 @@ def write(rendered: dict[Path, str]) -> int:
 
     generated = sync_diagrams()
 
-    print(f"Generated {len(rendered)} HTML files under {HTML_ROOT.relative_to(WORKSPACE_ROOT)}")
+    print(f"Generated {len(rendered)} output files under {HTML_ROOT.relative_to(WORKSPACE_ROOT)}")
     if generated:
         print(f"Rendered {generated} mermaid diagrams under {DIAGRAMS_ROOT.relative_to(WORKSPACE_ROOT)}")
     return 0
@@ -955,8 +2039,10 @@ def find_stale_outputs(rendered: dict[Path, str]) -> list[Path]:
     expected = set(rendered)
     return sorted(
         path.resolve()
-        for path in HTML_ROOT.rglob("*.html")
-        if path.resolve() not in expected
+        for path in HTML_ROOT.rglob("*")
+        if path.is_file()
+        and path.suffix in {".html", ".js"}
+        and path.resolve() not in expected
     )
 
 

@@ -13,6 +13,7 @@
 | パッケージ本体のソースを修正する（小さな修正、上記フローに乗らないもの） | [Documentation/CONTRIBUTING.md](./Documentation/CONTRIBUTING.md)。コードを書く前に [Documentation/CodeGuidelines.md](./Documentation/CodeGuidelines.md)、型や名前空間を新設する前に [Documentation/DesignPhilosophy.md](./Documentation/DesignPhilosophy.md) |
 | パッケージを**使う**コードをホスト側（`Assets/Scripts/` など）に書く | [Assets/SymphonyFramework/AGENTS.md](./Assets/SymphonyFramework/AGENTS.md)。使うモジュールの文書は [Documentation~/Modules/](./Assets/SymphonyFramework/Documentation~/Modules/) に1モジュール1ファイルであり、機能一覧は [README.md](./Assets/SymphonyFramework/README.md) |
 | Markdown文書（`README.md`、`Documentation~/`、`AGENTS.md`、`Documentation/`）を書く | [Documentation/DocumentationGuidelines.md](./Documentation/DocumentationGuidelines.md)。文書ごとの役割、節の順序、冒頭に置かないもの、分量、AIに書かせるときの手順 |
+| 解説動画とドキュメントの役割分担・差別化方針を確認する | [Documentation/ContentStrategy.md](./Documentation/ContentStrategy.md)。存在意義、YouTube 埋め込み枠（`videos.json`）、更新ライフサイクルの正本 |
 | パッケージ本体の内部構造（モジュールのクラス構成、層ごとの型の役割）を調べる | [Documentation/ModuleInternals.md](./Documentation/ModuleInternals.md)。利用者向けのモジュール文書には内部構造を載せない |
 | 利用者向けドキュメント（`README.md`、`Documentation~/**/*.md`）を変更する | 上記に加えて、変更後に `python scripts/build_module_docs.py` を実行し、`Documentation~/Html/` の生成物を同じコミットへ含める。詳細は [Documentation/CONTRIBUTING.md](./Documentation/CONTRIBUTING.md) の §6 |
 | このワークスペースを題材に**技術記事を書く** | 記事は別リポジトリ `HIBIKI5201/TechArticles` にあります（`HIBIKI5201/HIBIKI5201` の `Articles/`）。執筆手順はそちらの `.claude/skills/tech-article/SKILL.md`。**このワークスペースは題材の一次資料であり、記事のために変更しません** |
@@ -60,7 +61,7 @@
 - Asset Serialization: **Force Text**
 - Scripting Define Symbols: `UNITY_POST_PROCESSING_STACK_V2;DOTWEEN`
 - **Enter Play Mode Options が有効で、Domain Reload と Scene Reload の両方が無効です**（`ProjectSettings/EditorSettings.asset` の `m_EnterPlayModeOptions: 3`）。static状態はPlay Mode終了時にリセットされません。フレームワーク各Facadeに `ResetRuntimeState()` があるのはこのためです。この前提を崩すコードを書かないでください。
-- **DOTween は `.gitignore` 済み（`Assets/Plugins/`）で、リポジトリに含まれません。** 依存しているのは `Assets/LibraryResearch/DOTween/` の検証用サンプルだけで（`LibraryResearch.DOTween.asmdef` が `DOTween.dll` を `precompiledReferences` に持つ）、**パッケージ本体（`SymphonyTween` を含む）は DOTween を参照しません。** クローン直後にコンパイルエラーが出るのは LibraryResearch 側であり、パッケージの検証には影響しません。
+- **DOTween は `.gitignore` 済み（`Assets/Plugins/`）で、リポジトリに含まれません。** 依存しているのは `Assets/LibraryResearch/DOTween/` の検証用サンプルだけで（`LibraryResearch.DOTween.asmdef` が `DOTween.dll` を `precompiledReferences` に持つ）、**パッケージ本体（`Tween` を含む）は DOTween を参照しません。** クローン直後にコンパイルエラーが出るのは LibraryResearch 側であり、パッケージの検証には影響しません。
 - 主な依存パッケージ（`Packages/manifest.json`）: Addressables 2.9.0、Input System、Cinemachine 3.1.5、Behavior、ProBuilder、Visual Effect Graph、Test Framework 1.6.0。git URL 経由で `com.unity.springbone` と `io.github.hatayama.uloopmcp`。
 
 ## 3. `Assets/` 配下の区分
@@ -70,7 +71,7 @@
 | `Assets/SymphonyFramework/` | **submodule**（成果物） | 変更時は [Documentation/CONTRIBUTING.md](./Documentation/CONTRIBUTING.md) に従う |
 | `Assets/Scripts/SymphonyFramework/` | **自動生成** | `SceneListEnum` / `TagsEnum` / `LayersEnum` / `AudioGroupTypeEnum` と `SymphonyFramework.Enum.asmdef`。`EnumGenerator` / `AutoEnumGenerator` が生成する。**手で編集しない** |
 | `Assets/Scripts/SymphonyFramework/PauseCategory/` | **自動生成** | ポーズカテゴリーの interface と `SymphonyFramework.PauseCategory.asmdef`。`PauseCategoryGenerator` が `Project Settings > SymphonyFramework > Pause Category` の設定から生成する。**手で編集しない。** 設定から消してもファイルは自動削除されない |
-| `Assets/Resources/SymphonyFramework/` | **自動生成** | `SceneLoadConfig` / `AudioConfig` / `SaveDataConfig`。`SymphonyConfigManager.AllConfigCheck()` が `[InitializeOnLoad]` で生成する。型は `internal` なのでコードから参照できず、Inspector と Project Settings 経由でのみ設定する |
+| `Assets/Resources/SymphonyFramework/` | **自動生成** | `SceneLoadConfig` / `AudioConfig` / `SaveDataConfig`。`ConfigManager.AllConfigCheck()` が `[InitializeOnLoad]` で生成する。型は `internal` なのでコードから参照できず、Inspector と Project Settings 経由でのみ設定する |
 | `Assets/Scripts/DebugScripts/` | 手書きの検証用スクラッチ | Partitura等の動作確認用。テストではない |
 | `Assets/Level/Scenes/` | 動作確認用シーン | `NewScene` / `Scene2` / `Scene3` の3つだけがBuild Settingsに登録済み。**この登録順が `SceneListEnum` に反映される** |
 | `Assets/Arts/Shaders/` | Shader Graph + HLSL | `ToonShader` / `CharacterToonShader` / `OutLineShader` / `DashedLineShader`、`ToonLighting.hlsl` / `AdvancedOutline.hlsl` |
@@ -80,7 +81,7 @@
 | `Assets/LibraryResearch/` | 外部ライブラリの検証用サンプル | `DOTween` / `R3` など。ライブラリ本体は含まず、未導入だとこの配下だけがコンパイルエラーになります |
 | `Assets/TextMesh Pro/`, `Assets/TutorialInfo/` | Unityテンプレート由来 | 触らない |
 
-`Assets/SymphonyFramework/` 配下のアセットは、`SymphonyAssetProtector`（`AssetPostprocessor`）が移動を検知して自動的に差し戻します。意図して動かす場合は `Project Settings > SymphonyFramework` の `Asset Protection Mode` を `Warning` または `Disabled` にしてください（保存先は `UserSettings/SymphonyFramework/SymphonyUserSettingConfig.asset`）。
+`Assets/SymphonyFramework/` 配下のアセットは、`AssetProtector`（`AssetPostprocessor`）が移動を検知して自動的に差し戻します。意図して動かす場合は `Project Settings > SymphonyFramework` の `Asset Protection Mode` を `Warning` または `Disabled` にしてください（保存先は `UserSettings/SymphonyFramework/UserSettingConfig.asset`）。
 
 ## 4. アセンブリ構成
 
@@ -94,7 +95,7 @@ SymphonyFramework.Editor ──> SymphonyFramework ──> SymphonyFramework.Cor
 - **`SymphonyFramework.Enum` は生成物から `SymphonyFramework` を参照し、フレームワーク側はこれを参照しません（6.20.0 から）。** ポーズカテゴリーは `IPausable` を継承するため参照が要ります。`Fermata.SetPause<TCategory>` はジェネリックで、フレームワークが具体的なカテゴリー型や生成enumを名指しする必要が無いため片方向で成立します。6.19.0 以前の専用 `SymphonyFramework.PauseCategory` asmdef は、Editor の起動時に削除されます。
 
 - ホスト側 `Assets/Scripts/` に新しい asmdef を作る場合は、`SymphonyFramework` を参照に追加してください。自動生成enumを直接使うなら `SymphonyFramework.Enum` も追加します。
-- **`SymphonyFramework.asmdef` の `SymphonyFramework.Enum` への参照は、`PackageInitializer` がEditor起動時に自動で注入します**（`AssemblyGenerator.AddAsssemblyReference`）。submodule に asmdef の差分が出ても手で戻さないでください。
+- `SymphonyFramework.Enum` への `SymphonyFramework` 参照は、`PackageInitializer` がEditor起動時に整合を確認します（`AssemblyGenerator`）。submodule の `SymphonyFramework.asmdef` から Enum への逆参照が残っていた場合も起動時に自動で取り除きます。
 
 ## 5. AI Skill の管理
 
@@ -131,7 +132,7 @@ Domain Reload が無効なため、**Play Modeの開始・終了を2回繰り返
 ## 7. やってはいけないこと
 
 - 自動生成物（`Assets/Scripts/SymphonyFramework/*Enum.cs`、`Assets/Resources/SymphonyFramework/*.asset`）を手で編集する。再生成で失われます。
-- `Assets/SymphonyFramework/` 配下のアセットを移動・リネームする。`SymphonyAssetProtector` に差し戻されます。
+- `Assets/SymphonyFramework/` 配下のアセットを移動・リネームする。`AssetProtector` に差し戻されます。
 - `Assets/SymphonyFramework.meta` を削除する。
 - submodule の変更を push せずに、親リポジトリの gitlink だけを更新する。
 - パッケージのファイルを親リポジトリ側で直接追跡・コミットする。
