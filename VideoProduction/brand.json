@@ -1,0 +1,10 @@
+﻿{
+  "palette": {
+    "bg": "#0d1117", "fg": "#e6edf3", "muted": "#9198a1", "border": "#3d444d",
+    "codeBg": "#161b22", "link": "#4493f8", "accent": "#ab7df8"
+  },
+  "video": { "width": 1920, "height": 1080, "fps": 30 },
+  "voice": { "engine": "VOICEVOX", "character": "冥々ひまり" },
+  "pace": { "minCharsPerMin": 240, "maxCharsPerMin": 330 },
+  "titleTemplate": "Symphony Framework 解説 #{n} {name}"
+}
