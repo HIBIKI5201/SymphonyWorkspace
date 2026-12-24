@@ -5,11 +5,15 @@ using System.Linq;
 
 using Newtonsoft.Json;
 
+using SymphonyWorkspace.Samples;
+
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-///     Symphony Framework の <c>Samples~</c> を、このワークスペースの <c>Assets/</c> へ取り込む。
+///     Symphony Framework の <c>Samples~</c> を、このワークスペースの <c>Assets/</c> へ取り込み、
+///     そこで編集とテストを行った結果を <c>Samples~</c> へ書き戻す。
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -29,6 +33,7 @@ public sealed class SymphonySampleImporter : EditorWindow
     private const string PACKAGE_JSON_PATH = FRAMEWORK_PATH + "/package.json";
     private const string SAMPLES_ROOT = FRAMEWORK_PATH + "/Samples~";
     private const string DESTINATION_ROOT = "Assets/Samples/Symphony Framework";
+    private const string SYNC_RECORD_ROOT = "Library/SymphonySamples";
     private const string AUTO_IMPORT_PREF_KEY = "SymphonySampleImporter.AutoImport";
 
     private List<SampleEntry> _samples = new();
@@ -79,11 +84,12 @@ public sealed class SymphonySampleImporter : EditorWindow
             {
                 EditorGUILayout.LabelField(sample.DisplayName, EditorStyles.boldLabel);
                 EditorGUILayout.LabelField(sample.Description, EditorStyles.wordWrappedMiniLabel);
-                EditorGUILayout.LabelField(sample.IsImported ? "取り込み済み" : "未取り込み");
+                EditorGUILayout.LabelField(GetStateLabel(sample.State));
 
-                if (GUILayout.Button(sample.IsImported ? "上書きして取り込む" : "取り込む"))
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    ImportWithConfirmation(sample);
+                    DrawImportButton(sample);
+                    DrawExportButton(sample);
                 }
             }
         }
@@ -119,27 +125,120 @@ public sealed class SymphonySampleImporter : EditorWindow
     }
 
     /// <summary>
-    ///     1件を取り込む。取り込み済みの場合だけ上書きの可否を尋ねる。
+    ///     取り込みボタンを描く。正本がまだ無いサンプルは、空のフォルダから作り始める。
+    /// </summary>
+    /// <param name="sample"> 対象のサンプル。 </param>
+    private void DrawImportButton(SampleEntry sample)
+    {
+        bool hasPackage = Directory.Exists(sample.Pair.PackagePath);
+        if (!hasPackage && !sample.IsImported)
+        {
+            if (GUILayout.Button("空のフォルダを作る"))
+            {
+                Directory.CreateDirectory(sample.Pair.AssetsPath);
+                AssetDatabase.Refresh();
+                Reload();
+            }
+
+            return;
+        }
+
+        using (new EditorGUI.DisabledScope(!hasPackage || sample.State == SampleStateEnum.InSync))
+        {
+            if (GUILayout.Button("Samples~ から取り込む")) { ImportWithConfirmation(sample); }
+        }
+    }
+
+    /// <summary>
+    ///     書き戻しボタンを描く。
+    /// </summary>
+    /// <param name="sample"> 対象のサンプル。 </param>
+    private void DrawExportButton(SampleEntry sample)
+    {
+        bool canExport = sample.State is SampleStateEnum.EditedInAssets or SampleStateEnum.Conflicted;
+        using (new EditorGUI.DisabledScope(!canExport))
+        {
+            if (GUILayout.Button("Samples~ へ書き戻す")) { ExportWithConfirmation(sample); }
+        }
+    }
+
+    /// <summary>
+    ///     1件を取り込む。Assets側の編集が消える場合だけ確認する。
     /// </summary>
     /// <param name="sample"> 取り込むサンプル。 </param>
     private void ImportWithConfirmation(SampleEntry sample)
     {
-        // 取り込み済みフォルダは編集されている可能性があるため、確認なしに削除しない。
-        if (sample.IsImported
+        // 別バージョンが残ると、同じ型が重複してコンパイルできなくなる。
+        // 整理は編集を今のフォルダへ移すことがあるため、状態は整理のあとに読み直す。
+        RemoveOtherVersions(ReadVersion());
+        bool losesEdits = sample.Pair.GetState() is SampleStateEnum.EditedInAssets or SampleStateEnum.Conflicted;
+        if (losesEdits
             && !EditorUtility.DisplayDialog(
                 "サンプルの上書き",
-                $"'{sample.DisplayName}' の取り込み済みフォルダを削除して取り込み直しますか？",
-                "上書き",
+                $"'{sample.DisplayName}' のAssets側の変更は、まだ Samples~ へ書き戻されていません。破棄して取り込み直しますか？",
+                "破棄して取り込む",
+                "キャンセル"))
+        {
+            AssetDatabase.Refresh();
+            Reload();
+            return;
+        }
+
+        TryImport(sample, overwrite: true);
+        AssetDatabase.Refresh();
+        Reload();
+    }
+
+    /// <summary>
+    ///     1件を <c>Samples~</c> へ書き戻す。正本側の変更が消える可能性がある場合だけ確認する。
+    /// </summary>
+    /// <param name="sample"> 書き戻すサンプル。 </param>
+    private void ExportWithConfirmation(SampleEntry sample)
+    {
+        if (sample.State == SampleStateEnum.Conflicted
+            && !EditorUtility.DisplayDialog(
+                "Samples~ の上書き",
+                $"'{sample.DisplayName}' は Samples~ 側も変わっている可能性があります。Assets側の内容で置き換えますか？",
+                "置き換える",
                 "キャンセル"))
         {
             return;
         }
 
-        RemoveOtherVersions(ReadVersion());
-        if (TryImport(sample, overwrite: true)) { AssetDatabase.Refresh(); }
+        // 保存していないシーンは、書き戻しても古い内容のままになる。
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) { return; }
+
+        AssetDatabase.SaveAssets();
+
+        try
+        {
+            sample.Pair.Export();
+            Debug.Log(
+                $"[{nameof(SymphonySampleImporter)}] Samples~ へ書き戻しました。 path: '{sample.Pair.PackagePath}'");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Debug.LogError(
+                $"[{nameof(SymphonySampleImporter)}] 書き戻しに失敗しました。 "
+                + $"path: '{sample.Pair.PackagePath}', reason: '{exception.Message}'");
+        }
 
         Reload();
     }
+
+    /// <summary>
+    ///     状態を画面の文言へ変える。
+    /// </summary>
+    /// <param name="state"> 正本と作業用コピーの関係。 </param>
+    /// <returns> 画面に出す文言。 </returns>
+    private static string GetStateLabel(SampleStateEnum state) => state switch
+    {
+        SampleStateEnum.NotImported => "未取り込み",
+        SampleStateEnum.InSync => "取り込み済み（Samples~ と同じ）",
+        SampleStateEnum.EditedInAssets => "Assets側に、書き戻していない変更があります",
+        SampleStateEnum.ChangedInPackage => "Samples~ 側が新しくなっています",
+        _ => "Assets側と Samples~ 側の内容が違います",
+    };
 
     /// <summary>
     ///     取り込み済みサンプルのシーンをBuild Settingsへ追加する。
@@ -187,62 +286,24 @@ public sealed class SymphonySampleImporter : EditorWindow
     /// <returns> コピーした場合はtrue。 </returns>
     private static bool TryImport(SampleEntry sample, bool overwrite)
     {
-        if (!Directory.Exists(sample.SourcePath))
-        {
-            Debug.LogWarning(
-                $"[{nameof(SymphonySampleImporter)}] コピー元がありません。 path: '{sample.SourcePath}'");
-            return false;
-        }
+        // 一覧を読んだ後に、別バージョンの編集が移されていることがある。今のフォルダの有無で判断する。
+        if (!overwrite && Directory.Exists(sample.Pair.AssetsPath)) { return false; }
+
+        // package.json へ宣言しただけの新しいサンプルは、正本がまだ無い。
+        if (!Directory.Exists(sample.Pair.PackagePath)) { return false; }
 
         try
         {
-            if (Directory.Exists(sample.DestinationPath))
-            {
-                if (!overwrite) { return false; }
-                Directory.Delete(sample.DestinationPath, recursive: true);
-
-                // フォルダのmetaが残るとUnityが空フォルダとして復元し、取り込み状態の判定が狂う。
-                string folderMetaPath = sample.DestinationPath + ".meta";
-                if (File.Exists(folderMetaPath)) { File.Delete(folderMetaPath); }
-            }
-
-            CopyDirectory(sample.SourcePath, sample.DestinationPath);
+            sample.Pair.Import();
             return true;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Debug.LogWarning(
                 $"[{nameof(SymphonySampleImporter)}] コピーに失敗しました。 "
-                + $"source: '{sample.SourcePath}', destination: '{sample.DestinationPath}', "
+                + $"source: '{sample.Pair.PackagePath}', destination: '{sample.Pair.AssetsPath}', "
                 + $"reason: '{exception.Message}'");
             return false;
-        }
-    }
-
-    /// <summary>
-    ///     ディレクトリを再帰コピーする。
-    /// </summary>
-    /// <param name="sourcePath"> コピー元。 </param>
-    /// <param name="destinationPath"> コピー先。 </param>
-    /// <remarks>
-    ///     **`.meta` も一緒にコピーする。** `Samples~` はAssetDatabaseの管理外でGUIDが衝突しないため、
-    ///     持ち込むことでサンプルシーン内のスクリプト参照とアセット参照がそのまま解決する。
-    ///     捨てるとシーンの参照が全て切れる。
-    /// </remarks>
-    private static void CopyDirectory(string sourcePath, string destinationPath)
-    {
-        Directory.CreateDirectory(destinationPath);
-
-        foreach (string filePath in Directory.GetFiles(sourcePath))
-        {
-            File.Copy(filePath, Path.Combine(destinationPath, Path.GetFileName(filePath)), overwrite: true);
-        }
-
-        foreach (string directoryPath in Directory.GetDirectories(sourcePath))
-        {
-            CopyDirectory(
-                directoryPath,
-                Path.Combine(destinationPath, Path.GetFileName(directoryPath)));
         }
     }
 
@@ -271,8 +332,8 @@ public sealed class SymphonySampleImporter : EditorWindow
     /// <remarks>
     ///     **バージョンを上げると、旧バージョンと新バージョンのサンプルが同じ型を定義して
     ///     コンパイルが壊れる。** 壊れるとドメインリロードが起きず、この取り込みも走らないため、
-    ///     新しいバージョンを取り込む前に古いフォルダを消す。サンプルは Samples~ の写しなので、
-    ///     消しても正本は失われない。
+    ///     新しいバージョンを取り込む前に古いフォルダを消す。
+    ///     書き戻していない編集があるサンプルは、消さずに現在のバージョンのフォルダへ移す。
     /// </remarks>
     private static int RemoveOtherVersions(string currentVersion)
     {
@@ -286,6 +347,8 @@ public sealed class SymphonySampleImporter : EditorWindow
 
             try
             {
+                if (!TryRescueEdits(directoryPath)) { continue; }
+
                 Directory.Delete(directoryPath, recursive: true);
 
                 // フォルダのmetaが残るとUnityが空フォルダとして復元する。
@@ -306,6 +369,54 @@ public sealed class SymphonySampleImporter : EditorWindow
 
         return removed;
     }
+
+    /// <summary>
+    ///     別バージョンのフォルダにある、書き戻していない編集を現在のバージョンのフォルダへ移す。
+    /// </summary>
+    /// <param name="versionDirectory"> 別バージョンのフォルダ。 </param>
+    /// <returns> フォルダを消してよい場合はtrue。移せない編集が残っている場合はfalse。 </returns>
+    private static bool TryRescueEdits(string versionDirectory)
+    {
+        bool canDelete = true;
+
+        foreach (SampleEntry sample in ReadSamples())
+        {
+            string oldPath = Path.Combine(versionDirectory, sample.DisplayName);
+            SampleStateEnum state = CreatePair(sample.Pair.PackagePath, oldPath).GetState();
+
+            if (state is not (SampleStateEnum.EditedInAssets or SampleStateEnum.Conflicted)) { continue; }
+
+            if (sample.IsImported)
+            {
+                canDelete = false;
+                Debug.LogError(
+                    $"[{nameof(SymphonySampleImporter)}] 書き戻していない編集があるため、別バージョンのサンプルを残しました。"
+                    + $"不要なら手で消してください。 path: '{oldPath}'");
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(sample.Pair.AssetsPath));
+            Directory.Move(oldPath, sample.Pair.AssetsPath);
+            Debug.Log(
+                $"[{nameof(SymphonySampleImporter)}] 書き戻していない編集を移しました。 path: '{sample.Pair.AssetsPath}'");
+        }
+
+        return canDelete;
+    }
+
+    /// <summary>
+    ///     正本と作業用コピーの組を作る。
+    /// </summary>
+    /// <remarks>
+    ///     同期の記録は正本の場所で区別する。バージョンを上げて作業用コピーの場所が変わっても、編集の有無を判定できる。
+    /// </remarks>
+    /// <param name="packagePath"> 正本のフォルダ。 </param>
+    /// <param name="assetsPath"> 作業用コピーのフォルダ。 </param>
+    /// <returns> サンプル1件の組。 </returns>
+    private static SampleFolderPair CreatePair(string packagePath, string assetsPath) => new(
+        packagePath,
+        assetsPath,
+        Path.Combine(SYNC_RECORD_ROOT, Path.GetFileName(packagePath) + ".txt"));
 
     /// <summary>
     ///     package.json の <c>samples</c> 宣言を読む。
@@ -342,9 +453,7 @@ public sealed class SymphonySampleImporter : EditorWindow
                 samples.Add(new SampleEntry(
                     entry.DisplayName,
                     entry.Description,
-                    sourcePath,
-                    destinationPath,
-                    Directory.Exists(destinationPath)));
+                    CreatePair(sourcePath, destinationPath)));
             }
 
             return samples;
@@ -394,22 +503,21 @@ public sealed class SymphonySampleImporter : EditorWindow
         public SampleEntry(
             string displayName,
             string description,
-            string sourcePath,
-            string destinationPath,
-            bool isImported)
+            SampleFolderPair pair)
         {
             DisplayName = displayName;
             Description = description;
-            SourcePath = sourcePath;
-            DestinationPath = destinationPath;
-            IsImported = isImported;
+            Pair = pair;
+            State = pair.GetState();
         }
 
         public string DisplayName { get; }
         public string Description { get; }
-        public string SourcePath { get; }
-        public string DestinationPath { get; }
-        public bool IsImported { get; }
+        public SampleFolderPair Pair { get; }
+
+        /// <summary> 一覧を読んだ時点の状態。 </summary>
+        public SampleStateEnum State { get; }
+        public bool IsImported => State != SampleStateEnum.NotImported;
     }
 
     /// <summary> package.json のうち、このツールが読む項目。 </summary>
