@@ -53,7 +53,7 @@ import build_module_docs
 
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
-SUBMODULE_PATH = "Assets/SymphonyFrameWork"
+SUBMODULE_PATH = "Assets/SymphonyFramework"
 SUBMODULE_ROOT = WORKSPACE_ROOT / SUBMODULE_PATH
 INTEGRATION_BRANCH = "origin/develop"
 
@@ -76,7 +76,7 @@ TEST_PREFIX = "Tests/"
 # **解消するまでの間、そのファイルを別の理由で触った Round を止めないためにある。**
 # 新しい違反を書いてよいという意味ではない。解消したら行ごと削除する。
 KNOWN_EDITOR_REFERENCE_EXCEPTIONS = {
-    "Core/SymphonyConstant.cs":
+    "Core/Constant.cs":
         "GetFrameworkAbsolutePath() が #if UNITY_EDITOR 内でUPMのパス解決を行う。"
         "Core/Editor/ へ移すには public API の移動を伴うため、専用の Round が要る。",
 }
@@ -86,7 +86,7 @@ CHECKPOINT_MESSAGE_PATTERN = re.compile(r"^\[checkpoint\][^\s].*$")
 CHANGELOG_HEADING_PATTERN = re.compile(r"^## \[([^\]]+)\]", re.MULTILINE)
 README_VERSION_PATTERN = re.compile(r"^- 現在のバージョン: \*\*([^*]+)\*\*", re.MULTILINE)
 # Playerビルドに package.json は含まれないため、実行時に読む版はソースの定数が正本になる。
-VERSION_CONSTANT_PATH = "Core/SymphonyConstant.cs"
+VERSION_CONSTANT_PATH = "Core/Constant.cs"
 VERSION_CONSTANT_PATTERN = re.compile(r'public const string VERSION = "([^"]+)";')
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -396,7 +396,6 @@ def check_version_matches_changelog() -> list[str]:
     """
     package_path = SUBMODULE_ROOT / "package.json"
     changelog_path = SUBMODULE_ROOT / "CHANGELOG.md"
-    readme_path = SUBMODULE_ROOT / "README.md"
 
     version = json.loads(package_path.read_text(encoding="utf-8"))["version"]
 
@@ -409,12 +408,14 @@ def check_version_matches_changelog() -> list[str]:
         failures.append(
             f"package.jsonの'{version}'とCHANGELOGの'{match.group(1)}'が一致しません。")
 
-    readme_match = README_VERSION_PATTERN.search(readme_path.read_text(encoding="utf-8"))
-    if readme_match is None:
-        failures.append("README.mdに「現在のバージョン」の行が見つかりません。")
-    elif version != readme_match.group(1):
-        failures.append(
-            f"package.jsonの'{version}'とREADMEの'{readme_match.group(1)}'が一致しません。")
+    for doc_rel in ("README.md", "Documentation~/index.md"):
+        doc_path = SUBMODULE_ROOT / doc_rel
+        doc_match = README_VERSION_PATTERN.search(doc_path.read_text(encoding="utf-8"))
+        if doc_match is None:
+            failures.append(f"{doc_rel}に「現在のバージョン」の行が見つかりません。")
+        elif version != doc_match.group(1):
+            failures.append(
+                f"package.jsonの'{version}'と{doc_rel}の'{doc_match.group(1)}'が一致しません。")
 
     # 実行時のログへ載る版はこの定数から来る。ずれると、報告されたログの版が嘘になる。
     constant_path = SUBMODULE_ROOT / VERSION_CONSTANT_PATH
@@ -627,7 +628,6 @@ def run_bump(args: argparse.Namespace) -> int:
     """
     package_path = SUBMODULE_ROOT / "package.json"
     changelog_path = SUBMODULE_ROOT / "CHANGELOG.md"
-    readme_path = SUBMODULE_ROOT / "README.md"
 
     current = json.loads(package_path.read_text(encoding="utf-8"))["version"]
 
@@ -663,14 +663,16 @@ def run_bump(args: argparse.Namespace) -> int:
     )
     print(f"[CHANGELOG.md] OK: ## [{new_version}] - {date} を追加")
 
-    readme_text = readme_path.read_text(encoding="utf-8")
-    readme_path.write_text(
-        README_VERSION_PATTERN.sub(
-            f"- 現在のバージョン: **{new_version}**", readme_text, count=1
-        ),
-        encoding="utf-8",
-    )
-    print(f"[README.md] OK: {new_version}")
+    for doc_rel in ("README.md", "Documentation~/index.md"):
+        doc_path = SUBMODULE_ROOT / doc_rel
+        doc_text = doc_path.read_text(encoding="utf-8")
+        doc_path.write_text(
+            README_VERSION_PATTERN.sub(
+                f"- 現在のバージョン: **{new_version}**", doc_text, count=1
+            ),
+            encoding="utf-8",
+        )
+        print(f"[{doc_rel}] OK: {new_version}")
 
     # 実行時のエラーログへ載る版。**.cs はUTF-8 BOM付きのため、読み書きの符号化を揃える。**
     constant_path = SUBMODULE_ROOT / VERSION_CONSTANT_PATH
