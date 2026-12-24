@@ -1,0 +1,16 @@
+{
+    "name": "SymphonyWorkspace.Samples.Editor",
+    "rootNamespace": "SymphonyWorkspace.Samples",
+    "references": [],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}
