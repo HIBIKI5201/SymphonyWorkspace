@@ -1,0 +1,8 @@
+﻿# 書き出し（音声・MP4・.ymmp）はコミットしない
+/output/
+/.secrets/
+__pycache__/
+*.py[cod]
+
+# 立ち絵（配布元の規約により再配布しない）
+/assets/
