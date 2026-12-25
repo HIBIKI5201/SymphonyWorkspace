@@ -43,7 +43,7 @@ sequenceDiagram
     Unity->>Orchestrator: BeforeSceneLoad
     Orchestrator->>Orchestrator: 前回の状態をShutdown
     Orchestrator->>Orchestrator: DontDestroyOnLoadオブジェクト生成
-    Orchestrator->>Systems: Manuscript → Fermata → Partitura → Attacca/Suite → Sonority → Debug HUDを初期化
+    Orchestrator->>Systems: Manuscript → Fermata → Partitura → Attacca（Suiteを含む） → Sonority → Debug HUDを初期化
     Unity->>Scene: 最初のシーンをロード
     Unity->>Orchestrator: AfterSceneLoad
     Orchestrator->>Systems: SceneLoadConfigを渡してシーン管理開始
@@ -85,15 +85,15 @@ classDiagram
         SetActiveScene()
         GetSceneInfos()
         TryGetSceneInfo()
+        GetSuiteInfos()
+        TryGetSuiteInfo()
     }
-    class Suite {
-        <<static>>
-        LoadAsync()
-        UnloadAsync()
-        GetInfos()
-        TryGetInfo()
+    class SuiteAsset {
+        <<ScriptableObject>>
+        SuiteName
+        Entries
     }
-    class LoadRequest {
+    class Movimento {
         <<readonly struct>>
         SceneName
         Priority
@@ -148,11 +148,11 @@ classDiagram
 
     Partitura --> RegistrationInfo : 登録状態のスナップショット
     Partitura --> IInjectable : 注入
-    Attacca --> LoadRequest : ロード対象と優先度
+    Attacca --> Movimento : ロード対象と優先度
     Attacca --> LoadInfo : 追跡状態のスナップショット
     Attacca ..> Partitura : ルートへ自動注入
     Attacca --> IInitializeAsync : 完了を待機
-    Suite ..> Attacca : 同じServiceでロード
+    Attacca --> SuiteAsset : 依存関係を持つシーンの組
     Manuscript --> Content : 型単位でキャッシュ
     Manuscript --> LoaderStrategy : 永続化を委譲
     Fermata --> IPausable : 状態を通知
@@ -164,7 +164,7 @@ Facadeは利用側の入口、interfaceと抽象classは利用側が実装する
 
 ```mermaid
 flowchart TD
-    Request["Attacca.LoadAsync / Suite.LoadAsync"] --> Load["シーンを非同期ロード"]
+    Request["Attacca.LoadAsync"] --> Load["シーンを非同期ロード"]
     Load --> Roots["ルートGameObjectを走査"]
     Roots --> Inject{"IInjectableを実装?"}
     Inject -- Yes --> Resolve["Partituraから依存を解決して注入"]
@@ -177,7 +177,7 @@ flowchart TD
     Await -. "失敗" .-> Exception
 ```
 
-この連携が必要なシーンではUnity標準の`SceneManager.LoadScene`を直接使わず、`Attacca`か`Suite`を入口にします。
+この連携が必要なシーンではUnity標準の`SceneManager.LoadScene`を直接使わず、`Attacca`を入口にします。
 
 ## Partitura
 
@@ -224,19 +224,19 @@ flowchart LR
 
 ## Suite
 
-`Suite` は `Attacca` の内部Service（`LoadService`）を土台にして動きます。`Orchestrator` が `Attacca` の初期化後に `Suite` を初期化し、終了処理は登録の逆順で実行します。
+Suite は Attacca の機能の1つです。公開の入口は `Attacca` だけで、Suite を扱う部分は `Attacca.Suite.cs` に分けています。`Attacca.Initialize` がシーン用の `LoadService` を組み立てた後に、それを土台にして Suite の内部状態を組み立てます。
 
 | 層 | 型 | 役割 |
 | --- | --- | --- |
-| Adaptor | `Suite` | 公開エントリポイント |
+| Adaptor | `Attacca`（`Attacca.Suite.cs`） | `SuiteAsset` を受け取る公開API |
 | Application | `SuiteService` | 層順のロードと保持規則の実行 |
 | Application | `SuiteRegistry` | ブロックの追跡と、シーンごとの保持元の記録 |
 | Domain | `SuiteLoadEntity` | ブロック1件の実行計画と状態 |
 | Domain | `SuiteGraphPlanner` | 依存グラフの検証とトポロジカル層の算出 |
 
-依存は `Suite` → `Attacca` の一方向です。`Attacca.UnloadAsync` が Suite の保持中シーンを拒否するための判定（`Suite.IsSceneHeld`）は、Orchestrator が `Attacca.SetSuiteHoldQuery` で関数として渡します。Attacca から Suite の型は参照しません。
+内部の依存は `SuiteService` → `LoadService` の一方向です。`SuiteService` は `LoadServiceLoader` を通してシーンをロードし、`LoadService` は Suite の型を参照しません。シーン名を指定した `Attacca.UnloadAsync` は、公開の入口で `SuiteRegistry` を調べ、保持中のシーンを拒否します。
 
-起動時の Suite（`SceneLoadConfig` の「初期化時にロードするSuite」）も Orchestrator が組み立てます。シーン名の集合と、`Suite.LoadInitialAsync` を呼ぶ関数を `Attacca.AfterSceneLoad` へ渡し、`LoadService` が「初期シーン → Suite → 残りの整理」の順に実行します。
+起動時の Suite（`SceneLoadConfig` の「初期化時にロードするSuite」）も `Attacca` が組み立てます。シーン名の集合と `LoadInitialSuitesAsync` を `LoadService` へ渡し、「初期シーン → Suite → 残りの整理」の順に実行します。
 
 ## Manuscript
 

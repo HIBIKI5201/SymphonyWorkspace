@@ -32,7 +32,7 @@ Markdown の書式や節順序は [`DocumentationGuidelines.md`](./Documentation
 ### 3.1 コンテンツ面の差別化
 
 1. **使い分け判断表（任意節 `## 使い分け`）**:
-   - 「`Attacca` vs `Suite` vs `SceneManager`」「`Get` vs `TryGet` vs `GetAsync` vs `PartituraReference`」「`GetSource` vs `TryGetSource`」のように、実務で迷う境界を 1 表で即決できるようにする。
+   - 「`Attacca`（シーン名 / `SuiteAsset`） vs `SceneManager`」「`Get` vs `TryGet` vs `GetAsync` vs `PartituraReference`」「`GetSource` vs `TryGetSource`」のように、実務で迷う境界を 1 表で即決できるようにする。
 2. **実践レシピ（`## 実践レシピ`）**:
    - 動画が「最小 1 パターンの理解」に絞るのに対し、ドキュメントでは「起動〜遷移〜初期化待機」「独自 `LoaderStrategy` の実装」「ポーズカテゴリー階層と `PausableTweening` 連携」「`UnityEngine` 同名型（`Awaitable` / `Component` / `Logger` / `VisualElement`）のエイリアス運用」など、そのままプロジェクトへ貼れる実践コードを置く。
 3. **網羅的 API リファレンス（`## APIリファレンス`）**:
