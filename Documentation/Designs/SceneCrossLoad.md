@@ -1,10 +1,25 @@
 # シーンのクロスロード
 
-> **状態: 提案（未合意・未実装）。** 対象はパッケージ 7.10.1 の `Attacca`。
+> **状態: 提案（未合意・未実装）。** 対象はパッケージ 7.10.2 以降の `Attacca`。
 
 シーンAからBへの切り替えを1つの操作にし、Aのアンロードと Bのロードの順序を選べるようにする。
 
 この文書での「クロスロード」は、音のクロスフェードのように、片方が終わりきる前にもう片方を始めるシーンの切り替えを指す。順序の選択肢には、重ねない切り替え（先にアンロード）も含める。
+
+## 3つのデータ型の役割
+
+Attacca まわりのデータ型を、音楽用語の粒度にそろえて次の3層で整理する。
+
+- **`Movimento`**: シーン1つのデータ（`SceneName` と `Priority` を持つ readonly struct・既存）
+- **`Suite`**（`SuiteAsset`）: 複数シーンの集合・依存関係データ（ScriptableObject・既存）
+- **`Stretto`**: 上記2つのクロスロードリクエストデータ（遷移元・遷移先に `Movimento` または `SuiteAsset` と順序を持つ readonly struct・新規）
+
+補足:
+
+- `SceneTarget` のような中間ラッパー型は置かない。遷移元・遷移先の組み合わせは `Movimento` × `SuiteAsset` の 4通り（2×2）だけで完結する。
+- 複数シーンを片側に渡したいときは `SuiteAsset` を使う。`Movimento[]` や `string[]` は受け取らない。
+- アンロード側（`from`）に渡された `Movimento` の `Priority` は使用せず、`SceneName` のみを参照する。
+- 文字列だけで手早く書きたい場面向けには、`Attacca.CrossLoadAsync(string, string, ...)` の薄いショートカットのみ併設し、内部で `new Stretto(new Movimento(from), new Movimento(to), order)` へ委譲する。
 
 ## 目的
 
@@ -68,7 +83,10 @@ A = 前のシーン、B = 次のシーン。
 ### 1行で切り替える
 
 ```csharp
-// 既定。Bの用意ができてからAを消す。
+// 基本（Movimento 同士）
+await Attacca.CrossLoadAsync(new Movimento("Stage1"), new Movimento("Stage2", priority: 10));
+
+// 文字列ショートカット（内部で Movimento にラップして委譲）
 bool succeeded = await Attacca.CrossLoadAsync("Stage1", "Stage2");
 ```
 
@@ -77,11 +95,11 @@ bool succeeded = await Attacca.CrossLoadAsync("Stage1", "Stage2");
 ```csharp
 await _fader.FadeOutAsync();
 
-bool succeeded = await Attacca.CrossLoadAsync(
-    "Stage1",
-    "Stage2",
-    CrossLoadOrderEnum.UnloadFirst,
-    progress: _loadingBar);
+var stretto = new Stretto(
+    new Movimento("Stage1"),
+    new Movimento("Stage2"),
+    CrossLoadOrderEnum.UnloadFirst);
+bool succeeded = await Attacca.CrossLoadAsync(stretto, progress: _loadingBar);
 
 // 先に消す順序では戻る先が無いため、失敗時の行き先を用意する。
 if (!succeeded) { await Attacca.LoadAsync("Title"); }
@@ -92,8 +110,8 @@ await _fader.FadeInAsync();
 ### Suiteと組み合わせる（ユースケース 8）
 
 ```csharp
-// 単体のシーンからSuiteへ、SuiteからSuiteへ。同じメソッドで書ける。
-await Attacca.CrossLoadAsync("Title", _stage1Suite);
+// Movimento × SuiteAsset、SuiteAsset × SuiteAsset の 4通りオーバーロードで直接記述可能
+await Attacca.CrossLoadAsync(new Movimento("Title"), _stage1Suite);
 await Attacca.CrossLoadAsync(_stage1Suite, _stage2Suite);
 ```
 
@@ -102,7 +120,8 @@ await Attacca.CrossLoadAsync(_stage1Suite, _stage2Suite);
 ロードが終わるまでゲームを続け、入れ替えの間だけ暗転する。
 
 ```csharp
-if (!await Attacca.PrepareCrossLoadAsync(new Stretto("Stage1", "Stage2"))) { return; }
+var stretto = new Stretto(new Movimento("Stage1"), new Movimento("Stage2"));
+if (!await Attacca.PrepareCrossLoadAsync(stretto)) { return; }
 
 await _fader.FadeOutAsync();
 await Attacca.EnterCrossLoadAsync();     // Aを眠らせ、Bを起こして初期化する
@@ -117,7 +136,8 @@ await Attacca.CompleteCrossLoadAsync();  // Aをアンロードする
 Aの最後の画面を1枚の絵として残し、その下でBへ替える。カメラを2つ動かす必要が無い。
 
 ```csharp
-if (!await Attacca.PrepareCrossLoadAsync(new Stretto("Stage1", "Stage2"))) { return; }
+var stretto = new Stretto(new Movimento("Stage1"), new Movimento("Stage2"));
+if (!await Attacca.PrepareCrossLoadAsync(stretto)) { return; }
 
 await Awaitable.EndOfFrameAsync();
 Texture2D lastFrame = ScreenCapture.CaptureScreenshotAsTexture();
@@ -134,7 +154,7 @@ await Attacca.CompleteCrossLoadAsync();
 ```csharp
 // 扉に近づいた。前のエリアは動いたまま、次のエリアも見え始める。
 await Attacca.PrepareCrossLoadAsync(
-    new Stretto("AreaA", "AreaB", CrossLoadOrderEnum.Overlap));
+    new Stretto(new Movimento("AreaA"), new Movimento("AreaB"), CrossLoadOrderEnum.Overlap));
 
 // 通り抜けた。
 await Attacca.CompleteCrossLoadAsync();
@@ -150,16 +170,44 @@ namespace SymphonyFramework.AttaccaModule
 {
     public static partial class Attacca   // Attacca.CrossLoad.cs
     {
-        // 一括
+        // 一括（Stretto / 4通りオーバーロード / 文字列ショートカット）
         public static Awaitable<bool> CrossLoadAsync(
-            SceneTarget from,
-            SceneTarget to,
+            Stretto stretto,
+            IProgress<float> progress = null,
+            CancellationToken token = default);
+
+        public static Awaitable<bool> CrossLoadAsync(
+            Movimento from,
+            Movimento to,
             CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst,
             IProgress<float> progress = null,
             CancellationToken token = default);
 
         public static Awaitable<bool> CrossLoadAsync(
-            Stretto stretto,
+            SuiteAsset from,
+            SuiteAsset to,
+            CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst,
+            IProgress<float> progress = null,
+            CancellationToken token = default);
+
+        public static Awaitable<bool> CrossLoadAsync(
+            Movimento from,
+            SuiteAsset to,
+            CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst,
+            IProgress<float> progress = null,
+            CancellationToken token = default);
+
+        public static Awaitable<bool> CrossLoadAsync(
+            SuiteAsset from,
+            Movimento to,
+            CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst,
+            IProgress<float> progress = null,
+            CancellationToken token = default);
+
+        public static Awaitable<bool> CrossLoadAsync(
+            string fromSceneName,
+            string toSceneName,
+            CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst,
             IProgress<float> progress = null,
             CancellationToken token = default);
 
@@ -176,38 +224,31 @@ namespace SymphonyFramework.AttaccaModule
         public static bool TryGetStrettoInfo(out StrettoInfo info);
     }
 
-    /// 切り替え1回分の内容。どこから、どこへ、どの順序で。
+    /// 切り替え1回分の内容。Movimento または SuiteAsset の 4通りと順序を保持する。
     public readonly struct Stretto : IEquatable<Stretto>
     {
-        public Stretto(
-            SceneTarget from,
-            SceneTarget to,
-            CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst);
-        public SceneTarget From { get; }
-        public SceneTarget To { get; }
+        public Stretto(Movimento from, Movimento to, CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst);
+        public Stretto(SuiteAsset from, SuiteAsset to, CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst);
+        public Stretto(Movimento from, SuiteAsset to, CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst);
+        public Stretto(SuiteAsset from, Movimento to, CrossLoadOrderEnum order = CrossLoadOrderEnum.LoadFirst);
+
+        public bool HasFromSuite { get; }
+        public bool HasToSuite { get; }
+        public Movimento FromMovimento { get; }
+        public Movimento ToMovimento { get; }
+        public SuiteAsset FromSuite { get; }
+        public SuiteAsset ToSuite { get; }
         public CrossLoadOrderEnum Order { get; }
     }
 
-    /// 切り替えの片側。暗黙変換で渡すため、利用側がこの名前を書くことは普段無い。
-    public readonly struct SceneTarget : IEquatable<SceneTarget>
-    {
-        public static implicit operator SceneTarget(string sceneName);
-        public static implicit operator SceneTarget(string[] sceneNames);
-        public static implicit operator SceneTarget(Movimento movimento);
-        public static implicit operator SceneTarget(Movimento[] movimenti);
-        public static implicit operator SceneTarget(SuiteAsset suite);
-    }
-
     public enum CrossLoadOrderEnum { LoadFirst = 0, UnloadFirst = 1, Parallel = 2, Overlap = 3 }
-
     public enum StrettoStateEnum { Preparing, Ready, Entering, Entered, Completing, Canceling }
-
     public readonly struct StrettoInfo  // State, Progress, Order, 前後のシーン名
 }
 ```
 
 - **名前は `Stretto`（ストレット）を推す。** フーガで、主題が終わる前に次の声部が入ってくる手法を指す（[Wikipedia](https://en.wikipedia.org/wiki/Stretto)）。`Movimento` がシーン1つ、`Suite` がシーンの組、`Stretto` がその間のつなぎ方になる。メソッド名は `LoadAsync` と並べて探せるよう、英語の `CrossLoadAsync` にする。
-- **`SceneTarget` を置く理由。** 渡せる形は5種類あり、前後の組み合わせをオーバーロードで書くと25通りになる。暗黙変換を持つ値を1つ挟み、メソッドを1つに保つ。
+- **中間ラッパー型（`SceneTarget`）を置かない理由。** 遷移元・遷移先として扱いたい対象は `Movimento` と `SuiteAsset` の2種類のみであり、その組み合わせは4通り（2×2）で閉じる。中間型を挟むよりも `Stretto` の4コンストラクタおよび `Attacca` の4オーバーロードで直接受ける方が構造が明快になる。
 - **操作は `Stretto` ではなく `Attacca` に置く。** 副作用のある操作は公開エントリポイントから始める、という `DesignPhilosophy.md` の「公開範囲」に合わせる。
 
 ## 動作の約束
@@ -229,7 +270,9 @@ namespace SymphonyFramework.AttaccaModule
 
 - 消すのは `from` に書いたシーンだけ。常駐シーンには触れない。
 - `from` と `to` の両方にあるシーンは、どの順序でも落とさず、眠らせない。
-- `from` と `to` がまったく同じなら `ArgumentException`。
+- `from` と `to` が同じなら `ArgumentException`。`Movimento` 同士は `SceneName` だけで比べる（`Priority` だけが違う `Stage1` → `Stage1` も拒否する）。`SuiteAsset` 同士は同じアセットかどうかで比べる。
+- `Stretto` のコンストラクタは、`null` の `SuiteAsset` を `ArgumentNullException`、未初期化の `Movimento` を `ArgumentException` で拒否する。コンストラクタを通らない `default(Stretto)` は、`Attacca` のメソッドが `ArgumentException` で拒否する。
+- `HasFromSuite` / `HasToSuite` は、どのコンストラクタで作ったかを記録した値とする。`FromSuite != null` で判定すると、アセットが破棄された後に `Movimento` と取り違える。`false` の側の `FromSuite` / `ToSuite` は `null`、`true` の側の `FromMovimento` / `ToMovimento` は `default`。
 - 切り替え前からロード済みだった `to` のシーンは、失敗や取り消しでも片付けない。
 - Suiteは今の保持の規則に従う。他のSuiteが保持するシーン、Suiteの外でロードされたシーン、永続指定のシーンは、消さず、眠らせない。
 
@@ -256,7 +299,7 @@ namespace SymphonyFramework.AttaccaModule
 
 ## 内部の設計
 
-```text
+```
 Attacca（入口）
   └ CrossLoadService（Application・新規）… 順序、巻き戻し
        ├ SuiteService … 依存順のロード、保持
@@ -267,7 +310,7 @@ Attacca（入口）
 
 | ファイル（`Runtime/Attacca/`） | 内容 |
 | --- | --- |
-| `Attacca.CrossLoad.cs`、`Stretto.cs`、`SceneTarget.cs`、`StrettoInfo.cs`、`CrossLoadOrderEnum.cs`、`StrettoStateEnum.cs` | 新規。公開API |
+| `Attacca.CrossLoad.cs`、`Stretto.cs`、`StrettoInfo.cs`、`CrossLoadOrderEnum.cs`、`StrettoStateEnum.cs` | 新規。公開API |
 | `Internal/Application/CrossLoadService.cs`、`Internal/Domain/CrossLoadEntity.cs` | 新規。順序の実行と、進行中の1件の状態 |
 | `Internal/Adaptor/LoadQuery.cs` | `StrettoInfo` の生成を加える |
 | `Internal/Application/LoadService.cs` | ロードと仕上げ（Active選択、完了通知、注入・初期化）を分け、仕上げを後回しにできるようにする |
@@ -306,7 +349,7 @@ Attacca（入口）
 | 種別 | パス | 書き方 |
 | --- | --- | --- |
 | EditMode | `Tests/Editor/CrossLoadServiceTests.cs` | 呼び出しを記録する偽の `ILoader` で、順序ごとの呼び出し列、共通シーンの除外、失敗・取り消し後の状態を比べる。例: `CrossLoad_LoadFirstLoadFails_KeepsPreviousScene` |
-| EditMode | `Tests/Editor/StrettoTests.cs` | 5種類の暗黙変換、同値比較、`default` の拒否 |
+| EditMode | `Tests/Editor/StrettoTests.cs` | 4つのコンストラクタ、同値比較、`default` や `null` の拒否、`Priority` だけが違う同じシーンの拒否、`from` 側 `Movimento` の `Priority` が無視されることの確認 |
 | EditMode | `Tests/Editor/SuiteServiceTests.cs`（追加） | 一時保持の間に共通シーンのアンロードが要求されないこと |
 | PlayMode | `Tests/Runtime/SceneDormancyRuntimeTests.cs` | `SceneManager.CreateScene` で作ったシーンを眠らせて起こし、`Start` の回数、元から非アクティブなルートの維持、同じ型の登録が入れ替わることを確かめる |
 
@@ -318,8 +361,8 @@ Attacca（入口）
 
 | Round | 内容 | 版 |
 | --- | --- | --- |
-| 1 | シーン名と `Movimento` での一括の切り替え、4つの順序、眠らせる仕組み | 7.11.0 |
-| 2 | `Suite` への対応 | 7.12.0 |
+| 1 | `Movimento` 同士の一括切り替え（文字列ショートカット含む）、4つの順序、眠らせる仕組み | 7.11.0 |
+| 2 | `SuiteAsset` への対応（残る3通りの組み合わせ）、一時保持 | 7.12.0 |
 | 3 | 段階操作、`TryGetStrettoInfo`、Administratorの表示、サンプル | 7.13.0 |
 
 各Roundで `package.json`、`Core/SymphonyConstant.cs`、`CHANGELOG.md`、`README.md` の版と、`Documentation~/Modules/Attacca.md` を更新する。Round 2 は `Suite.md`、Round 3 は `EditorTools.md` も更新する。版は実装時の `develop` に合わせて読み替える。
