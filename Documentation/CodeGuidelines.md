@@ -29,7 +29,7 @@
 | `Runtime/` | Playerビルドに含まれる機能 | `UnityEditor` を参照しない |
 | `Runtime/<Subsystem>/` | サブシステムの公開エントリポイント、公開Component、公開Strategy、Info、Value Object、Enum | 利用側が参照する型だけを直下へ置く |
 | `*/Internal/` | 各フォルダのDomain、Application、Adaptor、View、Infrastructure、Compositionの内部実装 | `internal`なEntity、Service、Registry、Query、Dto、ViewModel、Unity API実装を置く。名前空間には`Internal`を含めない（→ `## 名前空間`） |
-| `Runtime/Obsolete/` | 代替APIへ移行済みの `[Obsolete]` シム | 移行期間のみ存在させ、メジャー更新で削除する |
+| `Runtime/Obsolete/` | 代替APIへ移行済みの `[Obsolete]` シム | `SymphonyFramework.Obsolete` asmdefに含め、本体から参照しない。`partial`などで分けられないものだけ、`.asmref`で本体へ含める。移行期間のみ存在させ、メジャー更新で削除する |
 | `Editor/` | Inspector、設定画面、Generatorなど | `SymphonyFramework.Editor` asmdefに含める |
 | `Samples~/` | 利用例 | 製品コードから依存しない。**末尾のチルダによりUnityのインポート対象外**で、`SymphonyFramework` アセンブリへ入らない。Package Managerがインポート時に利用側の`Assets/`へコピーする |
 

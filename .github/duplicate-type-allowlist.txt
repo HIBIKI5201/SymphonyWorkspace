@@ -27,3 +27,6 @@ ISymphonyTaskSource
 SymphonyTaskCompletionSource
 SymphonyTaskMethodBuilder
 SymphonyTaskStateMachineBox
+
+# partial class を Awaitable.cs（合成と待機）、Awaitable.Background.cs、Awaitable.Timeout.cs、Awaitable.TaskBridge.cs に分けている（SF-45）
+Awaitable

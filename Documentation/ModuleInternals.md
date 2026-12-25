@@ -15,6 +15,8 @@ flowchart LR
     Consumer["利用側アセンブリ"] --> Runtime["SymphonyFramework"]
     Consumer -. "自動生成enum・ポーズカテゴリーを使う場合" .-> Enum["SymphonyFramework.Enum"]
     Enum --> Runtime
+    Consumer -. "旧名を使っている間だけ" .-> Obsolete["SymphonyFramework.Obsolete"]
+    Obsolete --> Runtime
     Editor["SymphonyFramework.Editor"] --> Runtime
     Editor --> Core["SymphonyFramework.Core"]
     Runtime --> Core
@@ -26,6 +28,8 @@ flowchart LR
 - `SymphonyFramework.Core`: RuntimeとEditorが共有する定数・基盤。利用側が通常直接参照する必要はない。
 - `SymphonyFramework.Editor`: Editor専用の設定画面、管理ウィンドウ、Drawer、Generator。Playerビルドには含まれない。
 - `SymphonyFramework.Enum`: 利用プロジェクトのScene、Tag、Layer、Audio Groupとポーズカテゴリーのinterfaceが生成されるアセンブリ。`IPausable` 継承のため `SymphonyFramework` を参照する片方向依存。利用側からは自動生成型を使う場合だけasmdefへ参照を追加する。
+
+- `SymphonyFramework.Obsolete`: 旧名のFacadeからの転送だけを持つ。本体からは参照しない。`Attacca`の`partial`である`LoadRequest`関連と、6.xの名前空間の目印は、`.asmref`で本体側へ含める。8.0.0で削除する。
 
 参照方向は`Editor → Runtime → Core`です。RuntimeまたはCoreからEditorへ逆参照しません。
 
@@ -288,17 +292,25 @@ flowchart LR
     Query --> Registry
     Query --> Info["EntryInfo"]
     Query --> Dto["ManuscriptDto"]
-    Service --> Loader["LoaderStrategy"]
+    Service --> Runner["LoaderOperationRunner"]
+    Detached["DetachedContentService"] --> Runner
+    Runner --> Gate["KeyedOperationGate"]
+    Runner --> Loader["LoaderStrategy"]
     Service -->|状態変更event| ViewModel["ManuscriptViewModel"]
-    ViewModel -->|ReactiveProperty| Window["ManuscriptWindow"]
+    ViewModel -->|変更通知event| Window["ManuscriptWindow"]
     Window -->|問い合わせ・Command| ViewStore["ManuscriptViewStore"]
     ViewStore -->|問い合わせ| Query
     ViewStore -->|Command| Service
+    ViewStore -->|Window専用インスタンスのCommand| Detached
 ```
+
+`LoaderOperationRunner`は、ローダーの解決、操作の直列化、失敗時の例外変換をまとめます。同じ型への操作は`KeyedOperationGate`が1つずつ順番に通します。同じ型の読み込みが重なった場合は、`LoadOperation`が1回の読み込みを共有します。
+
+再読み込みと削除では、既存のインスタンスを書き換えずに新しいインスタンスへ差し替えます。
 
 `ManuscriptQuery`だけがRegistry／Entityを読み取り、利用側には`EntryInfo`、Viewには内部Dtoを返します。`ManuscriptWindow`は表示状態を`ManuscriptViewModel`から購読し、操作と問い合わせは`ManuscriptViewStore`へ送ります。状態が変わったときにバインド元を評価し、解決した状態が変わった場合、または接続中のRegistry正本が差し替わった場合だけInspectorを再バインドします。
 
-`ManuscriptViewStore`は表示状態を持たず、問い合わせをQueryへ、CommandをServiceへ委譲します。Window専用インスタンスのLoad／Save／DeleteはServiceのdetached操作へ渡され、通常操作と同じLoaderと例外変換を使いますが、Registryを読み書きせず、状態変更eventも発行しません。
+`ManuscriptViewStore`は表示状態を持たず、問い合わせをQueryへ、Commandを`ManuscriptService`へ委譲します。Window専用インスタンスのLoad／Save／Deleteは`DetachedContentService`へ渡され、通常操作と同じLoaderと例外変換を使いますが、Registryを読み書きせず、状態変更eventも発行しません。
 
 永続化データが存在するかどうか（`Exists`）はQueryに含めません。ローダーへのI/Oであり、状態が変わるたびに全型分の問い合わせが走るためです。
 
@@ -309,13 +321,19 @@ Audioは読み取り経路の利用者（Editor WindowとMCP診断）が無い�
 ```mermaid
 flowchart LR
     Facade["Sonority"] -->|Command| Service["SonorityService"]
-    Service --> Registry["GroupRegistry"]
+    Service --> Port["IAudioOutputPort"]
+    Output["UnityAudioOutput"] --> Port
+    Output --> SourceContract["ISourceProvider"]
+    Output --> Registry["GroupRegistry"]
     Registry --> Entity["GroupEntity"]
-    Service --> HostContract["ISourceHost"]
+    Output --> Voices["VoicePool"]
+    Output --> HostContract["ISourceHost"]
     Host["SourceHost"] --> HostContract
     Host --> Factory["ISystemObjectFactory"]
-    Service --> Config["AudioConfig / AudioMixer"]
+    Output --> Config["AudioConfig / AudioMixer"]
 ```
+
+`SonorityService`と`GroupEntity`はUnity APIへ触れません。Unityの音声へ触れる処理は`UnityAudioOutput`に集め、`Sonority.SetOutput`で別の出力へ差し替えられます。`AudioSource`を直接返すAPIは、出力が`ISourceProvider`を実装している場合だけ使えます。
 
 `SourceHost`は**最初にAudioSourceを求められた時点で初めてGameObjectを生成します。** AudioMixerが未割り当てなどでAudioSourceを1つも作らない場合、GameObjectも作られません。
 
