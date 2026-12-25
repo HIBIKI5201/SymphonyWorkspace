@@ -188,19 +188,27 @@ flowchart LR
     Locator["Partitura"] -->|Command| Service["PartituraService"]
     Service --> Registry["PartituraRegistry"]
     Registry --> Entity["RegistrationEntity"]
+    Registry --> Bucket["WaitingBucket"]
     Locator -->|Query| Query["PartituraQuery"]
     Query --> Registry
     Query --> Info["RegistrationInfo"]
-    Query --> Dto["PartituraDto"]
-    Service -->|状態変更event| ViewModel["PartituraViewModel"]
-    ViewModel -->|ReactiveProperty| Window["PartituraWindow"]
+    Service -->|状態変更event| Presenter["PartituraPresenter"]
+    Presenter --> Query
+    Presenter -->|PartituraDto| ViewModel["PartituraViewModel"]
+    ViewModel -->|OnRegistrationsChanged| Window["PartituraWindow"]
     Service --> HostContract["IHost"]
     Host["HostComponent"] --> HostContract
     Host --> Unity["Component / Transform / Destroy"]
     Orchestrator["Orchestrator"] -->|生成・注入| Host
 ```
 
-`PartituraQuery`だけがRegistry／Entityを読み取り、利用側には`RegistrationInfo`、Viewには内部Dtoを返します。`PartituraWindow`はViewModelを購読し、登録状態が変わったときだけ再描画します。
+`PartituraQuery`だけがRegistry／Entityを読み取り、利用側には`RegistrationInfo`、Viewには`PartituraPresenter`を介して`PartituraDto`を1件ずつ渡します。`PartituraDto`は受け渡しの間だけ使う`readonly ref struct`で、ViewModelが`PartituraViewItem`へ写して保持します。
+
+ViewModelは、`OnRegistrationsChanged`の購読者がいる間だけPresenterを介して状態変更を監視します。購読者がいなければ一覧を作らないため、パネルを開いていない間の登録と解除には、並べ替えとObject名の取得がかかりません。同期フェーズでまとめて反映した登録は、1回の状態変更として通知します。
+
+`PartituraRegistry`は登録と待機の一覧を1つのlockで保護します。待機のキャンセルがメインスレッド以外からも届くためです。待機callbackは`WaitingBucket<T>`が型を保って保持し、lockの外で呼びます。
+
+破棄済みのUnity Objectかどうかは`IHost.IsAlive`で判定します。破棄済みの登録は、同じ型を登録し直すときと、シーンのアンロード時に取り除きます。
 
 通常登録が型重複で失敗しても候補payloadを解放しません。`RegisterWithAutoDispose`を選んだ場合だけ、失敗した候補を`HostComponent`が`IDisposable`またはComponentとして解放します。RegistryとEntityはUnity APIを参照しません。
 
