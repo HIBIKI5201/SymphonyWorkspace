@@ -142,6 +142,11 @@ python scripts/release_round.py commit --message "[add]<日本語の要約>" --i
 
    実施レポートを追記したら、親リポジトリへもう1コミットする。設計書は `finalize` が既にコミット済みのため、レポートは必ず2コミット目になる。
 
+**バージョンのタグは手で付けない。** `develop` か `main` へ push されると、パッケージ側の `.github/workflows/tag-version.yml` が `package.json` の `version` を読み、`v<version>` のタグが無ければ付ける。利用側はこのタグをUPMのURLの末尾（`#v7.10.1` など）へ指定する。既にあるタグは動かさない。
+
+- 版を上げずに `develop` へマージした変更は、次に版が上がるまでタグに含まれない
+- 1つのPRで版を2つ上げた場合（機能追加と修正を分けたとき）は、タグが付くのは最後の版だけである
+
 **gitlink は `develop` に到達可能なコミットを指すこと。** PR がマージされる前に feature ブランチのコミットを指すと、squash マージや作業ブランチ削除で**そのコミットが到達不能になり、新規クローンの `git submodule update` が失敗する**。
 
 `finalize` はこれを実行前に確認し、到達できなければ何もせず止まる。PR のマージを待ってから再実行する。

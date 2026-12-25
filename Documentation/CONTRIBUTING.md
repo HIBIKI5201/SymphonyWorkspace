@@ -263,6 +263,7 @@ Issue が無い機能追加・変更では、`feature/<短い機能名>` を使�
 
 - **版は4か所を同時に更新します。** `package.json` の `version`、`Assets/SymphonyFramework/Core/Constant.cs` の `VERSION`、CHANGELOG の見出し、**README の「現在のバージョン」**。SemVerの判断基準は [DesignPhilosophy.md `### バージョニング`](./DesignPhilosophy.md) を参照してください（破壊的変更=メジャー / 後方互換な追加=マイナー / 実装のみの修正=パッチ）。
 - **`Constant.VERSION` は設計書の「この Round で触るバージョン関連ファイル」から落ちやすい箇所です。** `release_round.py preflight` の `[version]` が `package.json` との一致を検査するため事故にはなりませんが、設計を書く時点で4か所すべてを列挙してください。READMEは4か所目で、こちらは検査が無いぶん漏れが残りやすい箇所です。
+- **`v<version>` のタグは自動で付きます。** `develop` か `main` へ入った時点で、パッケージ側の `.github/workflows/tag-version.yml` が付けます。UPMのURLの `#v<version>` がこのタグを参照するため、付けたタグを動かしたり消したりしないでください。
 - CHANGELOG の形式:
 
 ```markdown
