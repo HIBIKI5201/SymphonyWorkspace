@@ -10,6 +10,9 @@ Partitura
 # partial class を Attacca.cs（シーン）、Attacca.Load.cs（ロードとアンロード）、Attacca.Suite.cs（Suite）、Attacca.CrossLoad.cs（切り替え）、Runtime/Obsolete の Attacca.LoadRequest.cs（改名前の型の転送、8.0.0 で削除）に分けている（7.10.0）
 Attacca
 
+# partial class を Fermata.cs（状態の操作）と Fermata.Waiting.cs（待機と遅延処理）に分けている
+Fermata
+
 # 6.x の名前空間（SymphonyFrameWork.*）に残した [Obsolete] の転送型。新しい型を継承する（7.0.0、#227）。8.0.0 で削除する
 IPausable
 PlayerPrefsSaveDataLoaderStrategy

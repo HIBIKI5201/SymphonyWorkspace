@@ -326,12 +326,16 @@ flowchart LR
     Query --> Info["Info"]
     Query --> Dto["FermataDto"]
     Service -->|状態変更event| ViewModel["FermataViewModel"]
-    ViewModel -->|ReactiveProperty| Window["FermataWindow"]
+    ViewModel -->|OnStateChanged / State| Window["FermataWindow"]
 ```
 
 `StateEntity`が「状態が実際に変化したか」を判定するため、同じ値の再設定では`OnPauseChanged`を発行しません。
 
-`OnPauseChanged`（利用側が購読する公開event）の購読者例外は握りません。`OnStateChanged`（表示専用）だけは発行側で捕捉してログへ出し、ViewModelの失敗をゲーム側のポーズ処理へ波及させません。
+`FermataService`は通知をキューに並べ、通知の中でポーズ状態を変えられても、進行中の通知を全対象へ届け終えてから次を届けます。破棄済みの対象は登録から外し、`Pause()`と`Resume()`の例外はログへ出して続行します。
+
+`FermataViewModel`は購読者が居る間だけServiceへ接続します。Administratorを開いていないときは、対象を登録しても表示用のDtoを作りません。
+
+`OnPauseChanged`（利用側が購読する公開event）の購読者例外は、残りの購読者へ届けてから呼び出し元へ伝えます。`OnStateChanged`（表示専用）だけは発行側で捕捉してログへ出し、ViewModelの失敗をゲーム側のポーズ処理へ波及させません。
 
 ## Build Validation
 
