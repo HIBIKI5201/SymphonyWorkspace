@@ -224,7 +224,7 @@ flowchart LR
 
 ## Suite
 
-Suite は Attacca の機能の1つです。公開の入口は `Attacca` だけで、Suite を扱う部分は `Attacca.Suite.cs` に分けています。`Attacca.Initialize` がシーン用の `LoadService` を組み立てた後に、それを土台にして Suite の内部状態を組み立てます。
+Suite は Attacca の機能の1つです。公開の入口は `Attacca` で（7.9 までの `Suite` クラスは、8.0.0 で削除する転送として残しています）、Suite を扱う部分は `Attacca.Suite.cs` に分けています。`Attacca.Initialize` がシーン用の `LoadService` を組み立てた後に、それを土台にして Suite の内部状態を組み立てます。
 
 | 層 | 型 | 役割 |
 | --- | --- | --- |

@@ -1,5 +1,7 @@
 # Suite の Attacca への統合
 
+パッケージの開発者に向けた、Suite を Attacca の機能として作り直したとき（7.10.0）の設計判断の記録です。使い方は `Documentation~/Modules/Attacca.md` と `Suite.md` にあります。
+
 ## 目的
 
 シーンのロードの入口が `Attacca` と `Suite` の2つに分かれており、利用側は同じ目的の操作を別のクラスから選ぶ必要がある。入口を `Attacca` の1つにし、渡すもの（シーン名、`Movimento`、`SuiteAsset`）で動作を選べるようにする。
@@ -63,12 +65,19 @@ EditMode の `Tests/Editor/` に置く。
 
 ## 実施レポート
 
-- コンパイル: コンテナで、パッケージの Core と Runtime、変更したテストの一部をスタブとともにコンパイルし、この変更による新しいエラーが無いことを確認した。
-- テストの実行: コンテナに Unity が無いため、実行していない。
+2026-12-25 に、Unity 6000.3.28f1 で確認した。
+
+- コンパイル: エラー0件。パッケージ内からの警告も0件。
+- EditMode: 1093件中1088件が成功。失敗した5件は `RuntimeFolderLayoutTests` で、確認に使ったPCに古い空フォルダが残っているため。
+- PlayMode: 24件すべて成功（2回）。
+- Symphony Administrator: Attacca パネルの中に Suite 欄が出て、単独の Suite パネルは無い。
+- Suite Sample: ロード、切り替え、アンロードが動く。共有シーンの保持と、単体でロードしたシーンとの共存も確認した。ボタンは押さず、ボタンが呼ぶメソッドを実行した。
+- セットアップ画面: Suite のトグルは無い。
+
+### 計画との差異
+
+- Suite 欄が中身の文字の長さまで縮んでいた。親の `.base` が子を中央へ寄せるため。`AttaccaWindow.uxml` の `SuiteWindow` に `align-self: stretch` を付けた。
 
 ### 未実施の確認
 
-- Unity 6000.3 でのコンパイル（Editor のコードとサンプルを含む）
-- EditMode と PlayMode のテスト
-- Symphony Administrator の Attacca パネルの表示
-- Suite Sample と Action Game Sample の再生
+- 幅の修正をファイルへ入れた後の再表示。同じ指定を実行中の画面へ当て、シーン一覧と同じ幅になることは確認した。
