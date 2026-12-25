@@ -75,6 +75,8 @@ EditModeとPlayMode。
 
 ### 検証結果
 
+- 2026-12-25にUnity 6000.3.28f1で、全変更をまとめた7.9.0を確認した。コンパイルはエラー0件、警告0件、PlayModeは24件すべて成功した。EditModeは1093件中1087件成功で、失敗のうち5件は検証用PCに残っていた `.meta` だけの旧フォルダによる `RuntimeFolderLayoutTests`、1件は `AddressableRegistrationPlannerTests` のテストの書き方の誤りである。後者は直した後の再実行で成功した。
+- `SymphonyTask` のテスト21件がUnityでも成功し、再生中の動作も確かめた。
 - 追加したEditModeテスト21件を、Unityの型を代用した.NET 8のDebugとReleaseで実行し、すべて成功した。
 - 1回の呼び出しあたりの割り当て（.NET 8、Release）は次のとおり。Unityでは測っていない。
 
@@ -90,7 +92,6 @@ EditModeとPlayMode。
 
 ### 未実施の確認
 
-- Unity Editorでのコンパイルと、EditMode / PlayModeテスト。2026-12-25の時点で実行中または未実施で、結果はPRに記録する。
 - IL2CPPビルドでの動作と、Unity上での割り当て。
 
 ### 振り返り
