@@ -1,6 +1,6 @@
 # シーンのクロスロード
 
-> **状態: 2026-12-25 に合意。Round 1 はパッケージの [PR #277](https://github.com/HIBIKI5201/SymphonyFramework/pull/277) で実装済み（Unityでの確認待ち）、Round 2 と 3 は未着手。** 対象はパッケージ 7.10.2 以降の `Attacca`。
+> **状態: 2026-12-25 に合意。Round 1 から 3 まで、パッケージの [PR #277](https://github.com/HIBIKI5201/SymphonyFramework/pull/277) で実装済み（Unityでの確認待ち）。** 対象はパッケージ 7.10.2 以降の `Attacca`。
 
 シーンAからBへの切り替えを1つの操作にし、Aのアンロードと Bのロードの順序を選べるようにする。
 
@@ -311,7 +311,7 @@ Attacca（入口）
 | ファイル（`Runtime/Attacca/`） | 内容 |
 | --- | --- |
 | `Attacca.CrossLoad.cs`、`Stretto.cs`、`StrettoInfo.cs`、`CrossLoadOrderEnum.cs`、`StrettoStateEnum.cs` | 新規。公開API |
-| `Internal/Application/CrossLoadService.cs`、`Internal/Domain/CrossLoadEntity.cs` | 新規。順序の実行と、進行中の1件の状態。Round 1 は `CrossLoadService` だけで足り、`CrossLoadEntity` は段階操作を入れる Round 3 で作る |
+| `Internal/Application/CrossLoadService.cs`、`Internal/Domain/CrossLoadEntity.cs` | 新規。順序の実行と、進行中の1件の状態 |
 | `Internal/Adaptor/LoadQuery.cs` | `StrettoInfo` の生成を加える |
 | `Internal/Application/LoadService.cs` | ロードと仕上げ（Active選択、完了通知、注入・初期化）を分け、仕上げを後回しにできるようにする |
 | `Internal/Application/ILoader.cs`、`Internal/Infrastructure/UnityLoader.cs` | 眠らせたロード、眠らせる・起こす、つなぎの空シーン |
@@ -367,6 +367,8 @@ Attacca（入口）
 
 各Roundで `package.json`、`Core/Constant.cs`、`CHANGELOG.md`、`README.md` の版と、`Documentation~/Modules/Attacca.md` を更新する。Round 2 は `Suite.md`、Round 3 は `EditorTools.md` も更新する。版は実装時の `develop` に合わせて読み替える。
 
+実際には3つの Round を1つのPRにまとめ、版も1つにした（下の実施レポートを参照）。
+
 ## 実施レポート
 
 ### Round 1（7.11.0、2026-12-25）
@@ -375,7 +377,6 @@ Attacca（入口）
 
 設計から変えた点と、設計に無かった点:
 
-- `CrossLoadEntity` は作っていない。一括の切り替えでは、進行中の `Stretto` を `CrossLoadService` が1件持つだけで足りる。
 - 切り替え中に断る操作へ、`RegisterLoadedScene` と `LoadSceneMode.Single` のロードを加えた。
 - 進捗は、どの順序でも次のシーンのロードの進み具合（0〜1）だけを表す。
 
@@ -384,11 +385,30 @@ Attacca（入口）
 - Unity APIの代用品を使い、順序、巻き戻し、`Stretto`、既存の `SceneLoadService` のテスト54件を .NET 上で実行し、すべて成功した。
 - Runtime全体と今回のテストを Unity 2021.3 のDLLと代用品でコンパイルし、変更したファイルにエラーが無いことを確認した。
 
+### Round 2 と 3（2026-12-25）
+
+`SuiteAsset` を含む3通りの切り替え、共通シーンの一時保持、段階操作、`TryGetStrettoInfo`、Administrator の表示、Attacca Sample のボタンを実装した。Unityでの確認を後回しにして実装を終える方針になったため、Round 1 と同じPRへ積み、7.12.0 と 7.13.0 には分けていない。版はマージのときに決める。
+
+設計から変えた点と、設計に無かった点:
+
+- 次がSuiteの場合は、`UnloadFirst` / `Parallel` / `Overlap` でも全シーンを眠らせてロードし、依存の段階順に起こす。先の段階の初期化が終わる前に、後の段階の `Start` が走らないようにするため。
+- 先に消す順序で次のSuiteに失敗した場合は、前後の共通シーンも片付ける。前後のどちらのSuiteも手放し、持ち主がいなくなるため。
+- 一括の `CrossLoadAsync` の途中では、段階操作を `InvalidOperationException` で断る。
+- 用意の途中で `CancelCrossLoadAsync` を呼ぶと、待っている `PrepareCrossLoadAsync` は `false` を返す。
+- `StrettoInfo` のシーン名は `FromSceneNames` / `ToSceneNames` の一覧にした。
+
+確認したこと:
+
+- Unity APIの代用品を使い、切り替え、Suite、`Stretto`、ロードのテスト130件を .NET 上で実行し、すべて成功した。
+
 ### 未実施の確認
 
 - Unity 6 でのコンパイル、EditModeテスト、PlayModeテスト（`SceneDormancyRuntimeTests` を含む）
 - `LoadFirst` で次のシーンが1フレームも先に映らないこと
 - シーンが1つだけの状態から `UnloadFirst` と `Parallel` が動くこと
 - `Parallel` と `UnloadFirst` の所要時間の差
+- `AttaccaTests` など、Unityが要るテストに足した分
+- 段階操作を Attacca Sample のボタンで進めたときの見え方
+- Administrator の Attacca パネルの表示
 - 眠らせたシーンの NavMesh とライトマップの扱い
-- スクリプトで生成した `.meta` 8件に、Unityが差分を出さないこと
+- スクリプトで生成した `.meta` 16件に、Unityが差分を出さないこと

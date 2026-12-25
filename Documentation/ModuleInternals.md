@@ -83,6 +83,8 @@ classDiagram
         LoadAsync()
         UnloadAsync()
         CrossLoadAsync()
+        PrepareCrossLoadAsync()
+        TryGetStrettoInfo()
         SetActiveScene()
         GetSceneInfos()
         TryGetSceneInfo()
@@ -101,8 +103,8 @@ classDiagram
     }
     class Stretto {
         <<readonly struct>>
-        FromMovimento
-        ToMovimento
+        FromMovimento / FromSuite
+        ToMovimento / ToSuite
         Order
     }
     class LoadInfo {
@@ -158,6 +160,7 @@ classDiagram
     Attacca --> Movimento : ロード対象と優先度
     Attacca --> Stretto : 切り替える前後のシーンと順序
     Stretto --> Movimento : 前と次
+    Stretto --> SuiteAsset : 前と次
     Attacca --> LoadInfo : 追跡状態のスナップショット
     Attacca ..> Partitura : ルートへ自動注入
     Attacca --> IInitializeAsync : 完了を待機
@@ -233,11 +236,14 @@ flowchart LR
 
 ### シーンの切り替え
 
-`Attacca.CrossLoadAsync` は `CrossLoadService` が実行します。順序と巻き戻しだけを持ち、1シーンのロードとアンロードは `LoadService`、眠らせる・起こす操作は `ILoader` へ任せます。`LoadService` は `CrossLoadService` を参照しません。
+`Attacca.CrossLoadAsync` は `CrossLoadService` が実行します。順序と巻き戻しだけを持ち、1シーンの処理は `LoadService`、Suiteの処理は `SuiteService`、眠らせる・起こす操作は `ILoader` へ任せます。どれも `CrossLoadService` を参照しません。進行中の1件の対象と段階は `CrossLoadEntity` が持ち、開始時に「実際に消すシーン」と「この切り替えでロードするシーン」を確定します。
 
 - **眠らせるロードは、`UnityLoader` が `SceneManager.sceneLoaded` で行います。** `OnEnable` の後、`Start` の前に来るイベントです。staticなイベントのため、`Attacca.ResetRuntimeState` が `UnityLoader.Dispose` を呼んで購読を外します。
 - **`LoadService` のロードは2つに分けられます。** `LoadHeldScene` は状態を `Loading` のままで止め、`FinishHeldScene` が起こした後の完了通知、依存注入、初期化を行います。
 - **最後の1シーンはUnityがアンロードできません。** 前のシーンしか無いときは、空のシーン `SymphonyFramework.CrossLoadBridge` を挟みます。追跡には加えません。次のシーンに失敗した場合は残り、次に成功した切り替えで片付けます。
+- **共通シーンは、切り替えの間だけ `SuiteRegistry` の一時保持に入ります。** 前のSuiteを先に片付けても保持が空にならず、次のSuiteが外部のシーンと取り違えることもありません。失敗して次のSuiteを片付けるときは、先に一時保持を解きます。
+- **Suiteは、どの順序でも `SuiteService.LoadHeldBlock` で全段階を眠らせてロードし、`FinishHeldBlock` で段階順に起こします。** 途中で失敗して片付けるときに利用側のシーンを消さないよう、全段階の持ち主をロードの前に記録します。
+- 用意の途中の取り消しは `CrossLoadEntity.RequestCancel` で印を付け、`Prepare` の側が片付けまで行います。取り消した側は終了だけを待ちます。
 - 進行中の切り替えと対象が重なる操作は、公開の入口が `CrossLoadService.IsTarget` を調べて断ります。
 
 ## Suite
