@@ -171,10 +171,11 @@ flowchart TD
     Inject -- No --> Initialize
     Resolve --> Initialize{"IInitializeAsyncを実装?"}
     Initialize -- Yes --> Await["InitializeAsyncの完了を待機"]
-    Initialize -- No --> Complete["優先度を評価してロード完了"]
+    Initialize -- No --> Complete["ロード完了にして優先度を評価"]
     Await --> Complete
-    Resolve -. "失敗" .-> Exception["InitializationException"]
-    Await -. "失敗" .-> Exception
+    Resolve -. "失敗" .-> Discard["シーンを片付ける"]
+    Await -. "失敗" .-> Discard
+    Discard --> Exception["InitializationException"]
 ```
 
 この連携が必要なシーンではUnity標準の`SceneManager.LoadScene`を直接使わず、`Attacca`を入口にします。
@@ -216,11 +217,15 @@ flowchart LR
     Loader -->|Query| Query["LoadQuery"]
     Query --> Registry
     Query --> Info["LoadInfo"]
-    Service -->|状態変更event| ViewModel["LoadViewModel"]
-    ViewModel -->|ReactiveProperty| Window["AttaccaWindow"]
+    Service --> Operation["SceneOperation"]
+    Service -->|状態変更event| Query
+    Query -->|購読中だけ中継| ViewModel["LoadViewModel"]
+    ViewModel -->|event| Window["AttaccaWindow"]
 ```
 
-`LoadQuery`だけがRegistry／Entityを読み取り、利用側には`LoadInfo`、Viewには内部Dtoを返します。`AttaccaWindow`はViewModelを購読し、RuntimeのRegistryやEntityを直接参照しません。
+`LoadQuery`だけがRegistry／Entityを読み取り、利用側には`LoadInfo`、Viewには内部Dtoを返します。`AttaccaWindow`はViewModelを購読し、RuntimeのRegistryやEntityを直接参照しません。`LoadViewModel`は購読者がいる間だけ一覧を作ります。
+
+進行中のロードとアンロードは、シーン名ごとに1つの`SceneOperation`が表します。同じシーンへの要求は`SceneOperation`を一緒に待ち、キャンセルは待機だけを終えます。待つ側がいなくなったロードは、`LoadService`が終了後に片付けます。ルートGameObjectへの注入と初期化は`RootObjectInitializer`が行います。設計は[SceneLoadConcurrency.md](./Designs/SceneLoadConcurrency.md)にあります。
 
 ## Suite
 
@@ -234,7 +239,7 @@ Suite は Attacca の機能の1つです。公開の入口は `Attacca` で（7.
 | Domain | `SuiteLoadEntity` | ブロック1件の実行計画と状態 |
 | Domain | `SuiteGraphPlanner` | 依存グラフの検証とトポロジカル層の算出 |
 
-内部の依存は `SuiteService` → `LoadService` の一方向です。`SuiteService` は `LoadServiceLoader` を通してシーンをロードし、`LoadService` は Suite の型を参照しません。シーン名を指定した `Attacca.UnloadAsync` は、公開の入口で `SuiteRegistry` を調べ、保持中のシーンを拒否します。
+内部の依存は `SuiteService` → `LoadService` の一方向です。`SuiteService` は `LoadServiceLoader` を通してシーンをロードし、`LoadService` は Suite の型を参照しません。`LoadSceneMode.Single` で残すシーンの判定だけは、`Attacca` が関数として `LoadService` へ渡します。シーン名を指定した `Attacca.UnloadAsync` は、公開の入口で `SuiteRegistry` を調べ、保持中のシーンを拒否します。
 
 起動時の Suite（`SceneLoadConfig` の「初期化時にロードするSuite」）も `Attacca` が組み立てます。シーン名の集合と `LoadInitialSuitesAsync` を `LoadService` へ渡し、「初期シーン → Suite → 残りの整理」の順に実行します。
 
