@@ -66,6 +66,8 @@ EditModeとPlayMode。登録の有無で同じ結果になることを確かめ�
 
 ### 検証結果
 
+- 2026-12-25にUnity 6000.3.28f1で、全変更をまとめた7.9.0を確認した。コンパイルはエラー0件、警告0件、PlayModeは24件すべて成功した。EditModeは1093件中1087件成功で、失敗のうち5件は検証用PCに残っていた `.meta` だけの旧フォルダによる `RuntimeFolderLayoutTests`、1件は `AddressableRegistrationPlannerTests` のテストの書き方の誤りである。後者は直した後の再実行で成功した。
+- 生成コードによる注入が、Unityの再生中に動くことを確かめた。
 - Roslyn 4.3で、継承、ジェネリック、入れ子、既定値、`[Obsolete]` を含む入力から生成し、生成コードがコンパイルできることと、リフレクションと同じ結果になることを確かめた。
 - パッケージの `.meta` は `scripts/generate_meta.py` で生成した。
 - `release_round.py preflight` に残る指摘は、リリース済みの 7.3.0 の CHANGELOG で Add と Fix が同居している1件だけである。
@@ -73,7 +75,6 @@ EditModeとPlayMode。登録の有無で同じ結果になることを確かめ�
 
 ### 未実施の確認
 
-- Unity Editorでのコンパイルと、EditMode / PlayModeテスト。2026-12-25の時点で実行中または未実施で、結果はPRに記録する。
 - IL2CPPビルドでの動作。
 - 129-3で挙げた、Unity上での生成時間と初回の注入時間の比較。
 
