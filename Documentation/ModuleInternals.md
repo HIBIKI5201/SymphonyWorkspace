@@ -82,6 +82,7 @@ classDiagram
         <<static>>
         LoadAsync()
         UnloadAsync()
+        CrossLoadAsync()
         SetActiveScene()
         GetSceneInfos()
         TryGetSceneInfo()
@@ -97,6 +98,12 @@ classDiagram
         <<readonly struct>>
         SceneName
         Priority
+    }
+    class Stretto {
+        <<readonly struct>>
+        FromMovimento
+        ToMovimento
+        Order
     }
     class LoadInfo {
         <<readonly struct>>
@@ -149,6 +156,8 @@ classDiagram
     Partitura --> RegistrationInfo : 登録状態のスナップショット
     Partitura --> IInjectable : 注入
     Attacca --> Movimento : ロード対象と優先度
+    Attacca --> Stretto : 切り替える前後のシーンと順序
+    Stretto --> Movimento : 前と次
     Attacca --> LoadInfo : 追跡状態のスナップショット
     Attacca ..> Partitura : ルートへ自動注入
     Attacca --> IInitializeAsync : 完了を待機
@@ -221,6 +230,15 @@ flowchart LR
 ```
 
 `LoadQuery`だけがRegistry／Entityを読み取り、利用側には`LoadInfo`、Viewには内部Dtoを返します。`AttaccaWindow`はViewModelを購読し、RuntimeのRegistryやEntityを直接参照しません。
+
+### シーンの切り替え
+
+`Attacca.CrossLoadAsync` は `CrossLoadService` が実行します。順序と巻き戻しだけを持ち、1シーンのロードとアンロードは `LoadService`、眠らせる・起こす操作は `ILoader` へ任せます。`LoadService` は `CrossLoadService` を参照しません。
+
+- **眠らせるロードは、`UnityLoader` が `SceneManager.sceneLoaded` で行います。** `OnEnable` の後、`Start` の前に来るイベントです。staticなイベントのため、`Attacca.ResetRuntimeState` が `UnityLoader.Dispose` を呼んで購読を外します。
+- **`LoadService` のロードは2つに分けられます。** `LoadHeldScene` は状態を `Loading` のままで止め、`FinishHeldScene` が起こした後の完了通知、依存注入、初期化を行います。
+- **最後の1シーンはUnityがアンロードできません。** 前のシーンしか無いときは、空のシーン `SymphonyFramework.CrossLoadBridge` を挟みます。追跡には加えません。次のシーンに失敗した場合は残り、次に成功した切り替えで片付けます。
+- 進行中の切り替えと対象が重なる操作は、公開の入口が `CrossLoadService.IsTarget` を調べて断ります。
 
 ## Suite
 

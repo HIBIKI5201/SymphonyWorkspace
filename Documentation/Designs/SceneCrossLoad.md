@@ -1,6 +1,6 @@
 # シーンのクロスロード
 
-> **状態: 提案（未合意・未実装）。** 対象はパッケージ 7.10.2 以降の `Attacca`。
+> **状態: 2026-12-25 に合意。Round 1 はパッケージの [PR #277](https://github.com/HIBIKI5201/SymphonyFramework/pull/277) で実装済み（Unityでの確認待ち）、Round 2 と 3 は未着手。** 対象はパッケージ 7.10.2 以降の `Attacca`。
 
 シーンAからBへの切り替えを1つの操作にし、Aのアンロードと Bのロードの順序を選べるようにする。
 
@@ -311,7 +311,7 @@ Attacca（入口）
 | ファイル（`Runtime/Attacca/`） | 内容 |
 | --- | --- |
 | `Attacca.CrossLoad.cs`、`Stretto.cs`、`StrettoInfo.cs`、`CrossLoadOrderEnum.cs`、`StrettoStateEnum.cs` | 新規。公開API |
-| `Internal/Application/CrossLoadService.cs`、`Internal/Domain/CrossLoadEntity.cs` | 新規。順序の実行と、進行中の1件の状態 |
+| `Internal/Application/CrossLoadService.cs`、`Internal/Domain/CrossLoadEntity.cs` | 新規。順序の実行と、進行中の1件の状態。Round 1 は `CrossLoadService` だけで足り、`CrossLoadEntity` は段階操作を入れる Round 3 で作る |
 | `Internal/Adaptor/LoadQuery.cs` | `StrettoInfo` の生成を加える |
 | `Internal/Application/LoadService.cs` | ロードと仕上げ（Active選択、完了通知、注入・初期化）を分け、仕上げを後回しにできるようにする |
 | `Internal/Application/ILoader.cs`、`Internal/Infrastructure/UnityLoader.cs` | 眠らせたロード、眠らせる・起こす、つなぎの空シーン |
@@ -365,4 +365,30 @@ Attacca（入口）
 | 2 | `SuiteAsset` への対応（残る3通りの組み合わせ）、一時保持 | 7.12.0 |
 | 3 | 段階操作、`TryGetStrettoInfo`、Administratorの表示、サンプル | 7.13.0 |
 
-各Roundで `package.json`、`Core/SymphonyConstant.cs`、`CHANGELOG.md`、`README.md` の版と、`Documentation~/Modules/Attacca.md` を更新する。Round 2 は `Suite.md`、Round 3 は `EditorTools.md` も更新する。版は実装時の `develop` に合わせて読み替える。
+各Roundで `package.json`、`Core/Constant.cs`、`CHANGELOG.md`、`README.md` の版と、`Documentation~/Modules/Attacca.md` を更新する。Round 2 は `Suite.md`、Round 3 は `EditorTools.md` も更新する。版は実装時の `develop` に合わせて読み替える。
+
+## 実施レポート
+
+### Round 1（7.11.0、2026-12-25）
+
+`Attacca.CrossLoadAsync` の `Stretto` / `Movimento` 2つ / シーン名2つの3つの入口と、4つの順序、眠らせる仕組みを実装した。
+
+設計から変えた点と、設計に無かった点:
+
+- `CrossLoadEntity` は作っていない。一括の切り替えでは、進行中の `Stretto` を `CrossLoadService` が1件持つだけで足りる。
+- 切り替え中に断る操作へ、`RegisterLoadedScene` と `LoadSceneMode.Single` のロードを加えた。
+- 進捗は、どの順序でも次のシーンのロードの進み具合（0〜1）だけを表す。
+
+確認したこと:
+
+- Unity APIの代用品を使い、順序、巻き戻し、`Stretto`、既存の `SceneLoadService` のテスト54件を .NET 上で実行し、すべて成功した。
+- Runtime全体と今回のテストを Unity 2021.3 のDLLと代用品でコンパイルし、変更したファイルにエラーが無いことを確認した。
+
+### 未実施の確認
+
+- Unity 6 でのコンパイル、EditModeテスト、PlayModeテスト（`SceneDormancyRuntimeTests` を含む）
+- `LoadFirst` で次のシーンが1フレームも先に映らないこと
+- シーンが1つだけの状態から `UnloadFirst` と `Parallel` が動くこと
+- `Parallel` と `UnloadFirst` の所要時間の差
+- 眠らせたシーンの NavMesh とライトマップの扱い
+- スクリプトで生成した `.meta` 8件に、Unityが差分を出さないこと
