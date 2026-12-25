@@ -435,7 +435,7 @@ public string InitialSceneName => _initialSceneName;
 
 ### フレームワーク機能の利用
 
-- シーン管理には、特別な理由がない限り`SceneManager`を直接呼ばず`Attacca`か`Suite`を使用する。
+- シーン管理には、特別な理由がない限り`SceneManager`を直接呼ばず`Attacca`を使用する。
 - 共有インスタンスの登録と取得には`Partitura`を使用し、所有者と解除タイミングを明確にする。
 - セーブ対象は`SaveDataContent`を継承し、`Manuscript`を通して操作する。
 - ポーズに追従する待機やTweenには、`PauseController`または`SymphonyTween`の対応APIを使用する。

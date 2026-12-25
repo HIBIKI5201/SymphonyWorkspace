@@ -7,6 +7,9 @@ IInjectable
 # partial class を Partitura.cs（登録・取得）と Partitura.Injection.cs（注入）に分けている（7.0.0、#225）
 Partitura
 
+# partial class を Attacca.cs（シーン）、Attacca.Suite.cs（Suite）、Runtime/Obsolete の Attacca.LoadRequest.cs（改名前の型の転送、8.0.0 で削除）に分けている（7.10.0）
+Attacca
+
 # 6.x の名前空間（SymphonyFrameWork.*）に残した [Obsolete] の転送型。新しい型を継承する（7.0.0、#227）。8.0.0 で削除する
 IPausable
 PlayerPrefsSaveDataLoaderStrategy
