@@ -45,6 +45,7 @@ namespace PlayerBuildTest
         private const string HUD_DRAWER_NAME = "HUDDrawer";
         private const int DEFAULT_RETRY_COUNT = 3;
         private const int INPUT_WAIT_FRAMES = 5;
+        private const byte REGISTRATION_GRACE_SECONDS = 5;
 
         private readonly List<string> _messages = new();
         private readonly List<string> _errors = new();
@@ -135,17 +136,28 @@ namespace PlayerBuildTest
             return Task.CompletedTask;
         }
 
-        private Task CheckAutoRegistration()
+        private async Task CheckAutoRegistration()
         {
             AutoRegisterTarget expected = FindAnyObjectByType<AutoRegisterTarget>();
-            Expect(Partitura.TryGet(out AutoRegisterTarget actual), "Startの時点で登録されていません。");
+            bool isRegisteredAtStart = Partitura.TryGet(out AutoRegisterTarget actual);
+            if (!isRegisteredAtStart)
+            {
+                // 遅れているだけか、登録されないのかで原因が違うため、反映された時点まで調べる。
+                int startFrame = Time.frameCount;
+                string startPhase = Time.inFixedTimeStep ? "FixedUpdateの段階" : "FixedUpdate以外の段階";
+                actual = await Partitura.GetAsync<AutoRegisterTarget>(REGISTRATION_GRACE_SECONDS);
+                throw new ProbeFailedException(
+                    $"Startの時点で登録されていません。{Time.frameCount - startFrame}フレーム後に登録されました。"
+                    + $"Startは{startPhase}で呼ばれています。");
+            }
+
             Expect(expected == actual, "別のインスタンスが登録されています。");
-            return Task.CompletedTask;
         }
 
-        private Task CheckInjection()
+        private async Task CheckInjection()
         {
-            AutoRegisterTarget expected = Partitura.Get<AutoRegisterTarget>();
+            // 自動登録の遅れを、注入の失敗として二重に報告しない。
+            AutoRegisterTarget expected = await Partitura.GetAsync<AutoRegisterTarget>(REGISTRATION_GRACE_SECONDS);
             GeneratedService generated = Partitura.CreateInstance<GeneratedService>();
             (AutoRegisterTarget reflectedTarget, int reflectedCount) = ReflectionServiceOwner.Create();
 
@@ -153,7 +165,6 @@ namespace PlayerBuildTest
             Expect(reflectedTarget == expected, "リフレクションの経路で、登録済みの依存が渡されていません。");
             ExpectEqual(DEFAULT_RETRY_COUNT, generated.RetryCount, "生成コードの経路の既定値");
             ExpectEqual(DEFAULT_RETRY_COUNT, reflectedCount, "リフレクションの経路の既定値");
-            return Task.CompletedTask;
         }
 
         private async Task CheckSceneInjectionAsync()
