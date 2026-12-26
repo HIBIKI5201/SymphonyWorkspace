@@ -138,6 +138,26 @@ Unityは全ファイル・全フォルダに `.meta` を対で持ちます。GUI
 
 テストで再現できない範囲（モーダルダイアログ、Unityのホストライフサイクルなど）は次の「サンプルによる確認」と手動確認で担保します。
 
+### Playerビルドテスト
+
+Editorのテストでは分からない、Playerビルドの失敗とPlayerでの動作の違いは、必要なときに次の1コマンドで確かめます。**自動では実行されません。** リリースの前と、ビルド、設定の読み込み、注入、保存、開発用ログのいずれかに関わる変更の後に使ってください。
+
+```bash
+python scripts/player_build_test.py                  # 全構成
+python scripts/player_build_test.py --only mono-dev  # 1構成だけ
+python scripts/player_build_test.py --list           # 構成の一覧
+```
+
+Unityからは `Tools > PlayerBuildTest` で始められます。
+
+- パッケージだけを入れた別プロジェクトを `Build/PlayerTest/` に作り、ビルドしたPlayerを起動して、動作を自動で判定します。ワークスペースのUnityは開いたままで構いません。
+- **確かめる対象は、作業中の `Assets/SymphonyFramework` です。** 未コミットの変更も含みます。submoduleのブランチを切り替える必要はありません。
+- 結果は `Build/PlayerTest/Results/<日時>/report.md` に残ります。終了コードは、成功が0、失敗が1、続行できない場合が2、Unityが無い場合が3です。
+- IL2CPPには、Unity Hubの `Windows Build Support (IL2CPP)` と、Visual StudioのC++ツールが必要です。
+- Android、iOS、WebGLと、見た目の確認は含みません。
+
+確認の内容と、対象から外したものは [Designs/PlayerBuildTest.md](./Designs/PlayerBuildTest.md) にあります。
+
 ### サンプルによる確認
 
 各機能には `Assets/SymphonyFramework/Samples~/Runtime/*Sample/` に動作確認用のシーンとスクリプトがあります。サンプルは公開APIの利用例であり、`internal` APIへ依存させないでください。
