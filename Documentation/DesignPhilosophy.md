@@ -125,8 +125,8 @@ Domainの値と規則を組み合わせ、サブシステムが提供する処�
 表示、可視化、デバッグ、Editor UIなど、利用者または開発者へ状態を見せる表層機能を担当します。
 
 - UGUI、UI Toolkit、デバッグHUD、EditorWindow、表示用のGameObjectを扱う。
-- ViewModelはAdaptorのQueryが生成したDtoを表示状態へ変換し、`IReadOnlyReactiveProperty<T>`としてViewとEditor UIへ公開する。
-- Editor UIはViewModelのReactivePropertyを購読し、値の変更をポーリングせずに反映する。
+- ViewModelはAdaptorのQueryが生成したDtoを表示状態へ変換し、読み取り専用プロパティと変更通知eventでViewとEditor UIへ公開する。
+- Editor UIはViewModelの変更通知eventを購読し、値の変更をポーリングせずに反映する。
 - Unityライフサイクルは表示の開始・停止、購読・解除、描画更新の同期に使う。
 - 状態変更を独自に実装せず、Applicationまたはエントリポイントへ委譲する。
 - **View専用エントリポイント**を置いてよい。View層の操作と問い合わせを1つの型へ集約したい場合に使う。詳細は下記。
@@ -290,11 +290,11 @@ InfoはAdaptor層に属し、AdaptorのQueryがRegistryまたはEntityから生�
 
 ### ViewModel
 
-ViewModelはView層に属し、RuntimeまたはEditorの表示に必要な状態を保持します。AdaptorのQueryから受け取ったDtoを表示用の形へ変換し、変更を`ReactiveProperty<T>`として公開します。
+ViewModelはView層に属し、RuntimeまたはEditorの表示に必要な状態を保持します。AdaptorのQueryから受け取ったDtoを表示用の形へ変換し、変更をeventで通知します。
 
 - Entity、Registry、Infoを参照せず、AdaptorのQueryが返すDtoから表示状態を構築する。
-- Commandを実行したServiceの状態変更eventだけを購読し、通知時にQueryを呼び直してReactivePropertyを更新する。
-- 状態の更新権限はViewModel自身だけが持ち、ViewとEditor UIには`IReadOnlyReactiveProperty<T>`を公開する。
+- Commandを実行したServiceの状態変更eventだけを購読し、通知時にQueryを呼び直して表示用の値を更新する。
+- 状態の更新権限はViewModel自身だけが持ち、ViewとEditor UIには読み取り専用プロパティと変更通知eventを公開する。
 - Commandを実行しない。Runtime ViewやEditor Windowの操作は、公開エントリポイントかView専用エントリポイントを呼ぶ。
 - Runtime側に置くViewModelから`UnityEditor`を参照しない。EditorはRuntimeのViewModelを購読する。
 - CompositionがViewModelを生成・所有し、Editor Windowは現在のViewModelへの購読だけを所有する。
@@ -311,22 +311,20 @@ View専用エントリポイントはView層に属し、Runtime ViewやEditor UI
 - **公開エントリポイントと機能が重複するだけなら設けない。** Viewにしか必要のない操作があり、それを公開APIへ広げたくない場合に限って設ける。
 - `internal`にする。Editorからの参照は`InternalsVisibleTo`で許可する。
 - CompositionがViewModelと同じ寿命で生成・所有し、Composition Rootは現在のインスタンスを返す`internal`な読み取り専用accessorを提供する。View側は生成・置換しない。
-- ViewModelの代わりにはならない。**表示状態の購読はViewModelの`IReadOnlyReactiveProperty<T>`から行う。** View専用エントリポイントは表示状態を保持せず、`ReactiveProperty`も公開しない。
+- ViewModelの代わりにはならない。**表示状態の購読はViewModelのeventから行う。** View専用エントリポイントは表示状態を保持せず、表示状態の変更通知も公開しない。
 - Editor拡張の利用側へ開く必要が生じた場合は、Editorアセンブリ側に公開APIを作り、そこからView専用エントリポイントへ委譲する。Runtimeの公開APIを広げない。
 - 例: `SaveDataViewStore`（Editorのセーブデータ管理パネルが、レジストリを経由しない編集用I/Oを行うために使う）。
 
-### ReactiveProperty
+### 変更の通知
 
-`ReactiveProperty<T>`は、値の変更を購読者へ通知するCoreの内部基盤です。ViewModelが変更可能な実体を所有し、ViewやEditor UIには読み取り専用契約だけを渡します。
+ViewModelは、表示用の値を読み取り専用プロパティで公開し、変化を`event Action<T>`で通知します。通知専用の汎用型は設けません。
 
-- `ReactiveProperty<T>`と`IReadOnlyReactiveProperty<T>`を`Core/Internal/`へ置き、RuntimeとEditorから利用する。
-- コンストラクタで`IEqualityComparer<T>`を任意に受け取る。未指定時だけ`EqualityComparer<T>.Default`を使用し、同値なら通知しない。
-- 配列やListなど参照比較になる型には内容比較用comparerを指定し、通知後に内容が変化しないスナップショットを値にする。
-- 購読は`IDisposable`を返し、購読した側がライフサイクル終了時に破棄する。
-- 購読開始時に現在値を通知するかどうかをAPI引数で明示する。
-- 通知と値の更新はメインスレッドに限定する。バックグラウンド処理はメインスレッドへ戻ってから更新する。
-- `Dispose`後は購読をすべて解除し、更新と新規購読を拒否する。
-- Unityのシリアライズ、永続化、グローバルなEvent Busとして使用しない。
+- eventは`internal`にし、`On` + 値の名前 + `Changed`と名付ける。例: `State`と`OnStateChanged`。
+- 購読した時点では通知しない。購読側は、購読した後にプロパティから現在値を読む。
+- 前回と同じ値なら通知しない。配列やListは内容で比較し、通知後に内容が変化しないスナップショットを値にする。
+- 購読側の例外は購読者ごとに捕捉して`Logger.LogException`で記録する。残りの購読者への通知は続け、状態を変えた側へは伝播させない。
+- 購読した側が、ライフサイクルの終了時に`-=`で解除する。ViewModelは`Dispose`で購読をすべて外し、以後は通知しない。
+- 値の組み立てに費用がかかる場合は、購読者が居る間だけServiceの通知へ接続する。最初の購読者が接続したときにQueryを呼び直し、居ない間の変化を現在値へ反映する。
 
 ### Component
 
@@ -423,7 +421,7 @@ InitializerはCompositionに属し、生成、依存性注入、登録、購読�
 
 DebuggerはViewに属し、EditorまたはDevelopmentビルドで診断情報と操作を提供します。
 
-- ViewModelの読み取り専用ReactivePropertyを購読し、DomainのEntityやApplicationのRegistryを直接監視しない。
+- ViewModelの変更通知eventを購読し、DomainのEntityやApplicationのRegistryを直接監視しない。
 - 製品状態を変更する場合は通常の公開エントリポイントを経由し、不変条件を迂回しない。
 - Releaseビルドへ不要な状態収集や操作を含めない。
 
@@ -551,7 +549,7 @@ Symphony Frameworkは他プロジェクトが依存するパッケージであ�
 
 - 利用側が実装するメンバーは`protected abstract`、公開エントリポイントやServiceだけが駆動するメンバーは`internal`を基本とする。
 - フレームワーク側だけが生成する不変値は、型を`public`、コンストラクタを`internal`にできる。
-- Composition Root、Config、Domain Entity、Adaptor Query、Dto、ViewModel、ReactiveProperty、内部Service、Registry、Infrastructureの具象実装は`internal`にする。Editorからの参照は`InternalsVisibleTo`で許可する。
+- Composition Root、Config、Domain Entity、Adaptor Query、Dto、ViewModel、内部Service、Registry、Infrastructureの具象実装は`internal`にする。Editorからの参照は`InternalsVisibleTo`で許可する。
 - Editor専用の初期化、リセット、内部アクセサを公開APIへ広げず、`InternalsVisibleTo`で必要なアセンブリだけに許可する。
 - 補助エントリポイントは主エントリポイントと操作が重複しない場合だけ認める。
 
@@ -607,7 +605,7 @@ Symphony Frameworkは他プロジェクトが依存するパッケージであ�
 - 役割を表さない`Manager`や`Data`を新しい型名へ使う。
 - EntityをDomain以外へ置く、DTOをQueryからViewModelへの受け渡し以外に流用する。
 - ViewModelからCommandを実行する、またはInfoをViewModelの更新データとして使う。操作をView層へ集約したい場合はView専用エントリポイントを設ける。
-- 公開エントリポイントと同じ操作を並べただけのView専用エントリポイントを設ける、またはView専用エントリポイントへ表示状態や`ReactiveProperty`を持たせる。
+- 公開エントリポイントと同じ操作を並べただけのView専用エントリポイントを設ける、またはView専用エントリポイントへ表示状態やその変更通知を持たせる。
 - 公開エントリポイントやViewModelがRegistry／Entityを直接読み、Queryと同じInfo／Dto変換を重複実装する。
 - public abstractな拡張点をLoaderと呼ぶ、またはInfrastructureの具象LoaderをStrategyと呼ぶ。
 - enumをValue Objectとして扱う、または`Enum`で終わらないenum型を追加する。
@@ -633,7 +631,7 @@ Symphony Frameworkは他プロジェクトが依存するパッケージであ�
 - [ ] Commandを実行するServiceだけが状態変更eventを所有し、観測可能な論理更新の確定後に過不足なく発行しているか。
 - [ ] CompositionがViewModelを所有し、Editor Windowは購読だけを所有しているか。
 - [ ] View専用エントリポイントを設けた場合、QueryとServiceへ委譲するだけに留め、表示状態を持たず、公開エントリポイントと操作が重複していないか。
-- [ ] コレクションを持つReactivePropertyへ内容比較用comparerを指定したか。
+- [ ] コレクションの変更を内容で比較し、同じ内容では通知しないか。
 - [ ] 継承によって拡張可能なApplication型はStrategyとして、固定処理のServiceと区別されているか。
 - [ ] public abstractなSave Data拡張点がStrategy、sealed具象I/O実装がLoaderとして命名されているか。
 - [ ] enum型が`Enum`で終わり、Value Objectと区別されているか。
