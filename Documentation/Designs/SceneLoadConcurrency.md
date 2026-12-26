@@ -36,6 +36,8 @@ Suiteのロードを始めた時点で、利用側が同じシーンをロード
 
 ## Unityで確認する項目
 
+> **2026-12-26 の確認結果**: パッケージの d0e0f52（7.11.1 に修正を加えたもの）を Unity 6000.3.28f1 で確認した。コンパイルはエラー0件、EditMode 1,330件と PlayMode 40件はすべて成功した。StandaloneWindows64 向けのスクリプトのコンパイルも、リリースと開発の両方でパッケージのエラーは無かった。以下のうち、画面や操作の目視、実機のビルドは引き続き未実施である。
+
 - コンパイル、EditModeテスト（`SceneLoadConcurrencyTests`、`InitializeAsyncTests`を含む）、PlayModeテスト
 - `Single`で、前のシーンの`OnDisable`、次のシーンの`OnEnable`、初期化、前のシーンのアンロードの順に進むこと
 - `Single`で初期化に失敗したとき、前のシーンが動き続けること

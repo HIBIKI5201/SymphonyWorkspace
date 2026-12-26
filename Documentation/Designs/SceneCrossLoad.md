@@ -403,6 +403,8 @@ Attacca（入口）
 
 ### 未実施の確認
 
+> **2026-12-26 の確認結果**: パッケージの d0e0f52（7.11.1 に修正を加えたもの）を Unity 6000.3.28f1 で確認した。コンパイルはエラー0件、EditMode 1,330件と PlayMode 40件はすべて成功した。StandaloneWindows64 向けのスクリプトのコンパイルも、リリースと開発の両方でパッケージのエラーは無かった。以下のうち、画面や操作の目視、実機のビルドは引き続き未実施である。
+
 - Unity 6 でのコンパイル、EditModeテスト、PlayModeテスト（`SceneDormancyRuntimeTests` を含む）
 - `LoadFirst` で次のシーンが1フレームも先に映らないこと
 - シーンが1つだけの状態から `UnloadFirst` と `Parallel` が動くこと
