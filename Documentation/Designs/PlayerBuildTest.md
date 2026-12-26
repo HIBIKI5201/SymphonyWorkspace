@@ -90,4 +90,14 @@ EditModeとPlayModeのテストはEditorの中で動くため、次の違いを�
 
 ## 実施レポート
 
-Unityでの確認結果は、実行後にここへ書く。
+2026-12-26、Windows、Unity 6000.3.28f1、パッケージ 7.11.1（`3ef7ac5`）。
+
+| 構成 | 結果 |
+| --- | --- |
+| `mono-dev` / `mono-release` / `mono-debug-symbol` | ビルドは成功。起動後の確認は、下の1件を除いて成功 |
+| `il2cpp-release` | **未確認。** 確認したPCにIL2CPPのモジュールが無い |
+| `validate-on-build` | 成功 |
+
+- 見つかった問題: 最初のシーンで、`Component` の自動登録が `Start` に間に合わない。3構成すべてで起き、登録は同じフレームの中で遅れて反映される。`Documentation~/Modules/Partitura.md` の SL-07 と食い違う。`Start` は `FixedUpdate` の外で呼ばれている。それより前の `EarlyUpdate` で呼ばれている可能性が高いが、直接は確かめていない。
+- 所要時間: 初回は `mono-dev` だけで約5分、2回目以降はIL2CPPを除く全構成で約2分。
+- メニュー: コンパイルはエラー0件。メニューからの起動は未確認。
