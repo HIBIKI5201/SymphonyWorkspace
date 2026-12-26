@@ -33,10 +33,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Iterator
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = WORKSPACE_ROOT / "Assets" / "SymphonyFramework"
@@ -46,6 +49,9 @@ PACKAGE_NAME = "symphonyframework"
 # パスが長いと、IL2CPPの中間ファイルがWindowsの260文字の上限を超える。短い名前を保つ。
 DEFAULT_WORK_ROOT = WORKSPACE_ROOT / "Build" / "PlayerTest"
 EXECUTABLE_NAME = "PlayerBuildTest.exe"
+
+# Playerの保存先はWindowsのユーザーごとに1つである。作業フォルダが違っても、同時に動かすと混ざる。
+LOCK_PATH = Path(tempfile.gettempdir()) / "symphony-player-build-test.lock"
 
 # Playerの動作に関わらないもの。末尾が `~` のフォルダと、`.` で始まるものも複製しない。
 EXCLUDED_PACKAGE_ENTRIES = ("Tests", "Tests.meta")
@@ -95,6 +101,37 @@ class UnityUnavailableError(BuildTestError):
 def log(message: str) -> None:
     """経過が分かるよう、時刻を付けて出す。"""
     print(f"[{datetime.now():%H:%M:%S}] {message}", flush=True)
+
+
+@contextmanager
+def exclusive_run() -> Iterator[None]:
+    """同じユーザーが同時に2つ実行することを防ぐ。
+
+    ロックはOSが持つため、途中で落ちてもファイルを手で消す必要はない。
+    """
+    with LOCK_PATH.open("a+b") as lock_file:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise BuildTestError("別のPlayerビルドテストが実行中です。終わってから実行してください。") from error
+        yield
+
+
+def read_json(path: Path) -> dict:
+    """結果のJSONを読む。無いか壊れていれば、結果が無いものとして空を返す。"""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 # --- Unity Editor -----------------------------------------------------------
@@ -361,10 +398,8 @@ def build_players(
     except BuildTestError as error:
         failure = error
 
-    built = {}
-    if result_path.is_file():
-        # Unityは終了まで1件ごとに書き直すため、途中で落ちても終わった分は読める。
-        built = {entry["name"]: entry for entry in json.loads(result_path.read_text(encoding="utf-8"))["entries"]}
+    # Unityは終了まで1件ごとに書き直すため、途中で落ちても終わった分は読める。
+    built = {entry["name"]: entry for entry in read_json(result_path).get("entries", [])}
     if failure and not built:
         raise failure
 
@@ -379,33 +414,45 @@ def run_player(configuration: Configuration, players: Path, results: Path, timeo
     """Playerを2回起動し、確認の結果をまとめて返す。"""
     checks = []
     token = int(time.time())
-    for phase in ("save", "load"):
+    for phase, launch in (("save", "1回目の起動"), ("load", "2回目の起動")):
         result_path = results / f"{configuration.name}-{phase}.json"
         log_path = results / f"{configuration.name}-{phase}.log"
-        code = run_process(
-            [
-                str(players / configuration.name / EXECUTABLE_NAME),
-                "-batchmode",
-                "-nographics",
-                "-logFile",
-                str(log_path),
-                "-probeResult",
-                str(result_path),
-                "-probePhase",
-                phase,
-                "-probeToken",
-                str(token),
-                "-probeBackend",
-                "il2cpp" if configuration.is_il2cpp else "mono",
-                "-probeDevelopment",
-                str(configuration.is_development).lower(),
-                "-probeDebugTools",
-                str(configuration.has_debug_tools).lower(),
-            ],
-            timeout,
-        )
-        report = json.loads(result_path.read_text(encoding="utf-8")) if result_path.is_file() else {}
+        command = [
+            str(players / configuration.name / EXECUTABLE_NAME),
+            "-batchmode",
+            "-nographics",
+            "-logFile",
+            str(log_path),
+            "-probeResult",
+            str(result_path),
+            "-probePhase",
+            phase,
+            "-probeToken",
+            str(token),
+            "-probeBackend",
+            "il2cpp" if configuration.is_il2cpp else "mono",
+            "-probeDevelopment",
+            str(configuration.is_development).lower(),
+            "-probeDebugTools",
+            str(configuration.has_debug_tools).lower(),
+        ]
+        try:
+            code = run_process(command, timeout)
+        except OSError as error:
+            # 1つの構成を起動できなくても、残りの構成を止めない。
+            checks.append({"name": f"Playerの起動（{launch}）", "passed": False, "detail": str(error)})
+            break
+
+        report = read_json(result_path)
         checks.extend(report.get("checks", []))
+        if report.get("lateErrors"):
+            checks.append(
+                {
+                    "name": f"終了処理中のエラーログが無い（{launch}）",
+                    "passed": False,
+                    "detail": "\n".join(report["lateErrors"]),
+                }
+            )
 
         # 確認がすべて成功していても、最後まで進んで正常に終わらなければ成功にしない。
         failed = any(not check["passed"] for check in report.get("checks", []))
@@ -414,7 +461,7 @@ def run_player(configuration: Configuration, players: Path, results: Path, timeo
             running = report.get("running") or "確認の外"
             checks.append(
                 {
-                    "name": f"Playerの正常な終了（{'1' if phase == 'save' else '2'}回目の起動）",
+                    "name": f"Playerの正常な終了（{launch}）",
                     "passed": False,
                     "detail": f"{reason}。止まった場所: {running}。ログ: {log_path}",
                 }
@@ -543,9 +590,10 @@ def main() -> int:
     try:
         configurations = select_configurations(args.only)
         unity, version = find_unity(args.unity)
-        results = Path(args.work_dir).resolve() / "Results" / f"{datetime.now():%Y%m%d-%H%M%S}"
-        results.mkdir(parents=True)
-        summary = run_all(args, configurations, unity, version, results)
+        with exclusive_run():
+            results = Path(args.work_dir).resolve() / "Results" / f"{datetime.now():%Y%m%d-%H%M%S}"
+            results.mkdir(parents=True)
+            summary = run_all(args, configurations, unity, version, results)
     except UnityUnavailableError as error:
         print(f"NG: {error}")
         return 3
