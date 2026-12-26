@@ -80,12 +80,10 @@ namespace PlayerBuildTest.Editor
             foreach (BuildEntry entry in plan.entries)
             {
                 Debug.Log($"[PlayerBuildTest] {entry.name} を始めます。");
-                results.entries.Add(entry.expectsValidationFailure
-                    ? RunValidationFailure(entry, scenes)
-                    : RunBuild(entry, scenes));
+                results.entries.Add(RunEntry(entry, scenes));
 
                 // 途中でEditorが落ちても、終わった構成の結果を残す。
-                File.WriteAllText(plan.resultPath, JsonUtility.ToJson(results, true));
+                WriteResults(plan.resultPath, results);
             }
         }
 
@@ -98,6 +96,35 @@ namespace PlayerBuildTest.Editor
         private const string GENERATED_PATH = "Assets/Generated";
         private const string BROKEN_UXML_NAME = "Broken.uxml";
         private const int INPUT_SYSTEM_ONLY = 1;
+
+        /// <summary>
+        ///     1つの構成を実行する。例外はその構成の失敗として返し、残りの構成を止めない。
+        /// </summary>
+        private static BuildResultEntry RunEntry(BuildEntry entry, string[] scenes)
+        {
+            try
+            {
+                return entry.expectsValidationFailure
+                    ? RunValidationFailure(entry, scenes)
+                    : RunBuild(entry, scenes);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                return new BuildResultEntry { name = entry.name, errors = new[] { exception.ToString() } };
+            }
+        }
+
+        /// <summary>
+        ///     書いている途中で止められても、読む側へ半端なJSONを渡さないよう、書き終えてから置き換える。
+        /// </summary>
+        private static void WriteResults(string path, BuildResults results)
+        {
+            string temporaryPath = path + ".tmp";
+            File.WriteAllText(temporaryPath, JsonUtility.ToJson(results, true));
+            if (File.Exists(path)) { File.Replace(temporaryPath, path, null); }
+            else { File.Move(temporaryPath, path); }
+        }
 
         /// <summary>
         ///     1つの構成をビルドする。
@@ -139,11 +166,6 @@ namespace PlayerBuildTest.Editor
                     .Where(message => message.type is LogType.Error or LogType.Exception)
                     .Select(message => message.content));
             }
-            catch (Exception exception)
-            {
-                // 1つの構成の失敗で、残りの構成を止めない。
-                errors.Add(exception.ToString());
-            }
             finally
             {
                 Application.logMessageReceived -= ErrorHandler;
@@ -161,9 +183,11 @@ namespace PlayerBuildTest.Editor
             string stylePath = $"{GENERATED_PATH}/Broken.uss";
             string documentPath = $"{GENERATED_PATH}/{BROKEN_UXML_NAME}";
             Type configType = FindType("SymphonyFramework.Editor.BuildValidationConfig");
-            UnityEngine.Object config = (UnityEngine.Object)configType
+            PropertyInfo instanceProperty = configType
                 .GetProperty("instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
-                .GetValue(null);
+                ?? throw new InvalidOperationException(
+                    $"{configType.Name} に 'instance' がありません。改名した場合は PlayerBuilder.cs も直してください。");
+            UnityEngine.Object config = (UnityEngine.Object)instanceProperty.GetValue(null);
 
             try
             {

@@ -47,14 +47,16 @@ namespace PlayerBuildTest
         private const int INPUT_WAIT_FRAMES = 5;
         private const byte REGISTRATION_GRACE_SECONDS = 5;
 
-        private readonly List<string> _messages = new();
-        private readonly List<string> _errors = new();
-        private readonly ProbeReport _report = new();
-        private string _resultPath;
+        private static readonly List<string> _messages = new();
+        private static readonly List<string> _errors = new();
+        private static readonly ProbeReport _report = new();
+        private static string _resultPath;
 
-        private void Awake() => Application.logMessageReceived += LogReceivedHandler;
-
-        private void OnDestroy() => Application.logMessageReceived -= LogReceivedHandler;
+        /// <summary>
+        ///     最初のシーンより前からログを集める。終了処理中のエラーも拾うため、解除しない。
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void StartLogCapture() => Application.logMessageReceived += LogReceivedHandler;
 
         /// <summary>
         ///     すべての確認を順に実行して終了する。
@@ -334,17 +336,28 @@ namespace PlayerBuildTest
                 $"{label}: 期待は {expected}、実際は {actual} です。");
         }
 
-        private void LogReceivedHandler(string message, string stackTrace, LogType type)
+        private static void LogReceivedHandler(string message, string stackTrace, LogType type)
         {
             _messages.Add(message);
-            if (type is LogType.Error or LogType.Exception or LogType.Assert) { _errors.Add(message); }
+            if (type is not (LogType.Error or LogType.Exception or LogType.Assert)) { return; }
+
+            _errors.Add(message);
+            if (!_report.completed) { return; }
+
+            // 確認が終わった後のエラーは、どの確認にも含まれないため別に伝える。
+            _report.lateErrors.Add(message);
+            WriteReport();
         }
 
-        private void WriteReport()
+        private static void WriteReport()
         {
             if (string.IsNullOrEmpty(_resultPath)) { return; }
 
-            File.WriteAllText(_resultPath, JsonUtility.ToJson(_report, true));
+            // 書いている途中で止められても、読む側へ半端なJSONを渡さない。
+            string temporaryPath = _resultPath + ".tmp";
+            File.WriteAllText(temporaryPath, JsonUtility.ToJson(_report, true));
+            if (File.Exists(_resultPath)) { File.Replace(temporaryPath, _resultPath, null); }
+            else { File.Move(temporaryPath, _resultPath); }
         }
 
         /// <summary> 期待と違う結果を、想定外の例外と区別する。 </summary>
@@ -360,6 +373,7 @@ namespace PlayerBuildTest
             public bool completed;
             public string running = string.Empty;
             public List<ProbeCheck> checks = new();
+            public List<string> lateErrors = new();
         }
 
         /// <summary> 1つの確認の結果。 </summary>
