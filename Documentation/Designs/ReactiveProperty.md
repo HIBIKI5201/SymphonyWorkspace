@@ -1,5 +1,7 @@
 # ReactiveProperty
 
+> **廃止した設計です。** 型の削除は [SymphonyFramework#287](https://github.com/HIBIKI5201/SymphonyFramework/pull/287) で行います。今の方針は [DesignPhilosophy.md](../DesignPhilosophy.md) の「変更の通知」にあります。この文書は当時の記録として残します。
+
 ## 目的
 
 `ArchitectureRevision.md` の Phase 3 で導入する ViewModel が、表示状態の変更を View と Editor Window へ通知するための最小基盤を用意する。

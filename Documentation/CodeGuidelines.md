@@ -24,7 +24,7 @@
 
 | ディレクトリ | 用途 | 主な制約 |
 | --- | --- | --- |
-| `Core/` | RuntimeとEditorで共有する最小限の基盤と内部ヘルパー | 上位機能へ依存させない。`ReactiveProperty<T>`などの`internal`な型は`Core/AssemblyInfo.cs`の`InternalsVisibleTo`でRuntime／Editorへ公開する |
+| `Core/` | RuntimeとEditorで共有する最小限の基盤と内部ヘルパー | 上位機能へ依存させない。`LazyObject<T>`などの`internal`な型は`Core/AssemblyInfo.cs`の`InternalsVisibleTo`でRuntime／Editorへ公開する |
 | `Core/Editor/` | Editor APIを使う共有基盤（パス解決、Editor向け定数など） | `#if UNITY_EDITOR`で囲む。**Runtimeから参照しない**（Playerビルドで解決できなくなる）。参照してよいのはEditorアセンブリだけ |
 | `Runtime/` | Playerビルドに含まれる機能 | `UnityEditor` を参照しない |
 | `Runtime/<Subsystem>/` | サブシステムの公開エントリポイント、公開Component、公開Strategy、Info、Value Object、Enum | 利用側が参照する型だけを直下へ置く |
@@ -157,7 +157,6 @@ Scene scene = SceneManager.GetSceneByName(sceneName);
 | Registryが管理する同一性とライフサイクルを持つクラス | 対象 + `Entity` | `SceneLoadEntity` |
 | 公開の管理状態Queryで返す不変スナップショット | 対象 + `Info` | `SceneLoadInfo` |
 | View層の表示状態クラス | 対象 + `ViewModel` | `SceneLoadViewModel` |
-| 値変更を通知するCoreクラス | 対象 + `ReactiveProperty` | `ReactiveProperty<T>` |
 | Unityライフサイクルを受けるクラス | 対象 + `Component` | `ServiceComponent` |
 | Infrastructureの具象I/O・変換クラス | 対象 + `Loader` | `JsonUtilitySaveDataLoader` |
 | 複雑な生成クラス | 対象 + `Factory` | `ModuleFactory` |
@@ -187,7 +186,7 @@ Scene scene = SceneManager.GetSceneByName(sceneName);
 - Entityを公開APIへ直接返さない。利用側へ状態を見せる場合は、可変参照を含まないInfoへ変換する。
 - EntityはすべてDomainへ置き、Unity APIや外部I/Oを参照させない。
 - Commandを実行するServiceだけが、観測可能な状態変更の確定後に標準C#の状態変更eventを論理更新1回につき1回発行する。失敗やキャンセルを状態へ反映した場合も通知し、状態が変わらなければ通知しない。RegistryとQueryは変更eventを持たない。
-- ViewModelはServiceのeventを受けてAdaptorのQueryを呼び、DtoからReactivePropertyを更新する。ApplicationからQuery、ViewModel、ReactivePropertyを参照しない。
+- ViewModelはServiceのeventを受けてAdaptorのQueryを呼び、Dtoから表示用の値を更新してeventで通知する。ApplicationからQueryとViewModelを参照しない。
 - class／structでは、型の種類が役割を表す`Exception`、`Attribute`、`Window`、`Drawer`、`State`、`Operation`、`Content`、`Utility`も適切なサフィックスとして認める。enumには適用せず、必ず`Enum`で終える。
 - 型名と同じ意味を繰り返す曖昧な変数名を避ける。例: `data`、`info`、`manager`はスコープが広い場所では具体化する。
 - UXMLとUSSの要素名、class名にはlower-kebab-caseを使用する。例: `save-data-panel`。
@@ -428,7 +427,7 @@ public string InitialSceneName => _initialSceneName;
 - package-wideな終了callbackから呼ぶ`Shutdown`は同期・非ブロッキングにする。非同期保存、`GetAwaiter().GetResult()`、長時間I/Oを行わず、進行中処理のキャンセルと即時解放だけを行う。
 - 1つのモジュールの`Shutdown`が失敗しても残りを逆順で終了し、例外は最後にまとめてログへ記録する。
 - RuntimeのViewModelはCompositionが所有し、Play Mode終了時またはランタイム状態のリセット時に破棄する。
-- ViewModelとReactivePropertyの購読は所有者を明確にし、`OnDisable`、`Dispose`、またはランタイム状態のリセットで解除する。Editor WindowはViewModel自体を所有せず、自身の購読だけを所有する。
+- ViewModelのeventの購読は所有者を明確にし、`OnDisable`、`Dispose`、またはランタイム状態のリセットで解除する。Editor WindowはViewModel自体を所有せず、自身の購読だけを所有する。
 - Editor WindowがRuntimeのViewModelを必要とする場合は、Composition Rootの`internal`な読み取り専用accessorから取得する。Window側でViewModelを生成、キャッシュ継承、置換しない。
 - UnityEngine.ObjectにはUnity独自のnull判定があるため、破棄済みObjectを通常のclassと同じように扱わない。
 - 毎フレーム不要な検索、LINQ、文字列生成、アロケーションを `Update` や `OnGUI` に置かない。
@@ -492,16 +491,16 @@ public string InitialSceneName => _initialSceneName;
 - Editor起動時の複数モジュールによるAsset変更はEditor Orchestratorが集約し、`AssetDatabase.Refresh`を最終段階で必要な場合だけ1回実行する。各初期化モジュールから個別にRefreshしない。
 - `AssetPostprocessor`などUnityが直接呼ぶ必要のあるcallbackは残せるが、初期化と所有権を持たず、Editor Orchestratorが初期化したモジュールへ変更情報を中継するだけにする。
 - Editor Window自身の表示期間だけ必要な`EditorApplication.update`はWindowが所有できるが、`OnEnable`と`OnDisable`で必ず対にする。Runtime状態の常時ポーリングには使用しない。
-- Runtime状態の表示にはViewModelの`IReadOnlyReactiveProperty<T>`を購読し、RegistryやEntityの直接参照、`EditorApplication.update`による常時ポーリングを避ける。
+- Runtime状態の表示にはViewModelの変更通知eventを購読し、RegistryやEntityの直接参照、`EditorApplication.update`による常時ポーリングを避ける。
 - Runtime状態を変更する操作はViewModelへ委譲せず、Editor Windowから公開エントリポイントのCommandを呼ぶ。
 - Edit ModeではRuntimeのViewModelを生成せず、Windowに未接続状態を表示する。Play Mode開始時にCompositionが生成したViewModelを取得し直す。
-- Windowの有効化時またはViewModelの再取得時に現在値を受け取って表示を初期化し、無効化時またはPlay Mode終了時に購読の`IDisposable`を破棄する。
+- Windowの有効化時またはViewModelの再取得時にeventを購読してからプロパティの現在値で表示を初期化し、無効化時またはPlay Mode終了時に同じhandlerを`-=`で解除する。
 - アセット変更には、必要に応じて `Undo.RecordObject`、`EditorUtility.SetDirty`、`AssetDatabase.SaveAssets` を使用する。
 - `AssetDatabase.Refresh` をループ内や頻繁に呼び出さない。
 - ファイル生成前に出力先と内容を検証し、既存ファイルを上書きする条件を明確にする。
 - 設定の保存先は、個人設定を`UserSettings/SymphonyFramework/`、プロジェクト共有設定を`ProjectSettings/Packages/`配下として使い分ける。パスは`EditorSymphonyConstant.USER_SETTING_FILE_PATH`と`PROJCET_SETTING_FILE_PATH`にあり、`ScriptableSingleton<T>`の`[FilePath]`で指定する。実装例は`SymphonyUserSettingConfig`（個人）と`AutoEnumGeneratorConfig`（共有）。**`EditorPrefs`は使用しない。**
 - UI Toolkitのイベントは、Windowの無効化時に解除または破棄できる構造にする。
-- **Window自身が所有する `VisualElement` への購読は、匿名ラムダで書いてよい。** `Button.clicked += () => ...` のような購読は、Windowが閉じられれば `VisualElement` ごと破棄されるため、デリゲートがWindowより長生きしません。「解除できない匿名callbackを登録しない」の対象は、Windowより長生きする購読先（`EditorApplication.update`、static event、Runtime側のReactiveProperty）です。**購読先の寿命で判断します。**
+- **Window自身が所有する `VisualElement` への購読は、匿名ラムダで書いてよい。** `Button.clicked += () => ...` のような購読は、Windowが閉じられれば `VisualElement` ごと破棄されるため、デリゲートがWindowより長生きしません。「解除できない匿名callbackを登録しない」の対象は、Windowより長生きする購読先（`EditorApplication.update`、static event、Runtime側のViewModelのevent）です。**購読先の寿命で判断します。**
 - Package環境とAssets環境の双方で、UXML、USS、設定アセットのパスを確認する。
 
 ## パフォーマンスとコレクション
@@ -510,8 +509,7 @@ public string InitialSceneName => _initialSceneName;
 - 頻繁に参照する型付きデータには、目的に合ったDictionaryやHashSetを使用する。
 - コレクションを公開する場合は、呼び出し側から内部状態を変更できない形にする。
 - LINQは初期化やEditor処理では使用できるが、高頻度のRuntime処理では割り当てを確認する。
-- ReactivePropertyは`IEqualityComparer<T>`を注入可能にし、指定がない場合だけ既定の比較を使用する。
-- ReactivePropertyで配列や一覧を通知する場合は、内容比較を行うComparerと不変スナップショットを使用する。同値更新と不要なUI全再構築を避ける。
+- ViewModelは前回と同じ値を通知しない。配列や一覧は参照ではなく内容で比較し、通知には不変スナップショットを使用する。同値更新と不要なUI全再構築を避ける。
 - 文字列をループで連結する場合は `StringBuilder` を使用する。
 - ロック中にawait、Unity API、外部コールバックを実行しない。
 - 最適化のために可読性を落とす場合は、Profilerによる根拠をコメントまたは変更説明へ残す。
@@ -559,10 +557,10 @@ public string InitialSceneName => _initialSceneName;
 - [ ] public abstractな拡張点が`Strategy`、internal sealedの具象I/O実装が`Loader`で終わっている。
 - [ ] enum型が入れ子型を含め`Enum`で終わり、Value Objectと混同されていない。
 - [ ] Commandを実行するServiceだけが、観測可能な論理更新の確定後に変更eventを過不足なく発行している。
-- [ ] ViewModelがCommandを実行せず、Serviceのeventを受けてQueryを呼び、読み取り専用ReactivePropertyだけをViewへ公開している。
+- [ ] ViewModelがCommandを実行せず、Serviceのeventを受けてQueryを呼び、読み取り専用プロパティと変更通知eventだけをViewへ公開している。
 - [ ] RuntimeのViewModelをCompositionが所有し、Editor Windowは購読だけを所有している。
-- [ ] ReactivePropertyの比較方法が値の性質に合い、コレクションは内容比較と不変スナップショットを使用している。
-- [ ] ReactivePropertyとViewModelの購読解除がライフサイクルと対になっている。
+- [ ] ViewModelが同じ値を通知せず、コレクションは内容比較と不変スナップショットを使用している。
+- [ ] ViewModelの購読解除がライフサイクルと対になっている。
 - [ ] public／protected APIにXMLドキュメントがある。
 - [ ] Runtimeコードが `UnityEditor` に依存していない。
 - [ ] イベント購読、Service Locator登録、リソースの解除処理が対になっている。
