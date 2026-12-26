@@ -15,6 +15,7 @@
 | Markdown文書（`README.md`、`Documentation~/`、`AGENTS.md`、`Documentation/`）を書く | [Documentation/DocumentationGuidelines.md](./Documentation/DocumentationGuidelines.md)。文書ごとの役割、節の順序、冒頭に置かないもの、分量、AIに書かせるときの手順 |
 | 解説動画とドキュメントの役割分担・差別化方針を確認する | [Documentation/ContentStrategy.md](./Documentation/ContentStrategy.md)。存在意義、YouTube 埋め込み枠（`videos.json`）、更新ライフサイクルの正本 |
 | パッケージ本体の内部構造（モジュールのクラス構成、層ごとの型の役割）を調べる | [Documentation/ModuleInternals.md](./Documentation/ModuleInternals.md)。利用者向けのモジュール文書には内部構造を載せない |
+| **Playerビルドで動くかを確かめる**（Mono・IL2CPP、Windows） | `python scripts/player_build_test.py`。使い方は [Documentation/CONTRIBUTING.md](./Documentation/CONTRIBUTING.md) の §4「Playerビルドテスト」、設計は [Documentation/Designs/PlayerBuildTest.md](./Documentation/Designs/PlayerBuildTest.md) |
 | 利用者向けドキュメント（`README.md`、`Documentation~/**/*.md`）を変更する | 上記に加えて、変更後に `python scripts/build_module_docs.py` を実行し、`Documentation~/Html/` の生成物を同じコミットへ含める。詳細は [Documentation/CONTRIBUTING.md](./Documentation/CONTRIBUTING.md) の §6 |
 | このワークスペースを題材に**技術記事を書く** | 記事は別リポジトリ `HIBIKI5201/TechArticles` にあります（`HIBIKI5201/HIBIKI5201` の `Articles/`）。執筆手順はそちらの `.claude/skills/tech-article/SKILL.md`。**このワークスペースは題材の一次資料であり、記事のために変更しません** |
 | ホストプロジェクトの設定・シーン・アセットを触る | このファイル |
