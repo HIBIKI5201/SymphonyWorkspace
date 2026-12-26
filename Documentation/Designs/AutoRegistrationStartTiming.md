@@ -10,6 +10,15 @@
 
 同期フェーズを `Update.ScriptRunBehaviourUpdate` の直前にだけ入れていた。[ServiceLocateFrameworkLifecyclePhase.md](./ServiceLocateFrameworkLifecyclePhase.md) は、`Start` が必ずこの中で呼ばれると仮定している。実際には、Unityは有効化の後に最初に訪れたスクリプト実行の段階で `Start` を呼ぶ。Playerの最初のシーンでは、それが `Update` より前になる。
 
+実行中に有効化したオブジェクトでも間に合っていなかった。Editorで `Start` が呼ばれた段階を測った結果は次のとおりで、どれも7.11.1では `Start` の時点で未登録だった（Unity 6000.3.28f1）。
+
+| 有効化した場所 | `Start` が呼ばれた段階 |
+| --- | --- |
+| `FixedUpdate` | `FixedUpdate.ScriptRunDelayedFixedFrameRate` |
+| `Update` | `Update.ScriptRunDelayedDynamicFrameRate` |
+| `LateUpdate` | `PostLateUpdate.ScriptRunDelayedDynamicFrameRate` |
+| コルーチン | `PreLateUpdate.ScriptRunBehaviourLateUpdate` |
+
 ## 対処
 
 同じtickを、`Start` を呼びうる次の各段階の直前にも入れる。
@@ -18,8 +27,11 @@
 | --- | --- |
 | `EarlyUpdate` | `ScriptRunDelayedStartupFrame` |
 | `FixedUpdate` | `ScriptRunBehaviourFixedUpdate` |
+| `FixedUpdate` | `ScriptRunDelayedFixedFrameRate` |
 | `Update` | `ScriptRunBehaviourUpdate`（これまでどおり） |
+| `Update` | `ScriptRunDelayedDynamicFrameRate` |
 | `PreLateUpdate` | `ScriptRunBehaviourLateUpdate` |
+| `PostLateUpdate` | `ScriptRunDelayedDynamicFrameRate` |
 
 - `OnEnable` での即時登録には戻さない。同じフレームの中で有効化と無効化をしたものを登録しない、今の動作が変わる。
 - 保留が無いtickは、すぐに戻る。
@@ -28,6 +40,6 @@
 
 ## テスト
 
-- EditMode（`SymphonyFrameworkLifecycleLoopTests`）: 4つの段階それぞれの直前にあること、入れ直しても増えないこと、取り除くと残らないこと。
-- PlayMode（`PartituraComponentRuntimeTests`）: `FixedUpdate`、`Update`、`LateUpdate` で有効化しても、`Start` で取得できること。
+- EditMode（`SymphonyFrameworkLifecycleLoopTests`）: 7つの段階それぞれの直前にあること、入れ直しても増えないこと、取り除くと残らないこと。
+- PlayMode（`PartituraComponentRuntimeTests`）: `FixedUpdate`、`Update`、`LateUpdate`、コルーチンで有効化しても、`Start` で取得できること。
 - Playerビルドテスト: 「Componentの自動登録」が成功すること。最初のシーンの段階はEditorでは再現しないため、これが修正の確認になる。
