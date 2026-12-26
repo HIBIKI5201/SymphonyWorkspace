@@ -43,3 +43,12 @@
 - EditMode（`SymphonyFrameworkLifecycleLoopTests`）: 7つの段階それぞれの直前にあること、入れ直しても増えないこと、取り除くと残らないこと。
 - PlayMode（`PartituraComponentRuntimeTests`）: `FixedUpdate`、`Update`、`LateUpdate`、コルーチンで有効化しても、`Start` で取得できること。
 - Playerビルドテスト: 「Componentの自動登録」が成功すること。最初のシーンの段階はEditorでは再現しないため、これが修正の確認になる。
+
+## 実施レポート
+
+2026-12-27、Windows、Unity 6000.3.28f1、パッケージ `e05ce91`。
+
+- EditMode 1336件、PlayMode 44件がすべて成功した。
+- Playerビルドテストは、Monoの3構成と `validate-on-build` が成功した。7.11.1で失敗していた「Componentの自動登録」も成功した。
+- **IL2CPPは未確認。** 確認したPCにモジュールが無い。
+- 最初の案は、遅延実行の3段階を入れていなかった。足したPlayModeテストが失敗し、`Start` が呼ばれた段階を測って見つけた。
