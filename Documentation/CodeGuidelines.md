@@ -494,7 +494,7 @@ public string InitialSceneName => _initialSceneName;
 - Runtime状態の表示にはViewModelの変更通知eventを購読し、RegistryやEntityの直接参照、`EditorApplication.update`による常時ポーリングを避ける。
 - Runtime状態を変更する操作はViewModelへ委譲せず、Editor Windowから公開エントリポイントのCommandを呼ぶ。
 - Edit ModeではRuntimeのViewModelを生成せず、Windowに未接続状態を表示する。Play Mode開始時にCompositionが生成したViewModelを取得し直す。
-- Windowの有効化時またはViewModelの再取得時に現在値を受け取って表示を初期化し、無効化時またはPlay Mode終了時に購読の`IDisposable`を破棄する。
+- Windowの有効化時またはViewModelの再取得時にeventを購読してからプロパティの現在値で表示を初期化し、無効化時またはPlay Mode終了時に同じhandlerを`-=`で解除する。
 - アセット変更には、必要に応じて `Undo.RecordObject`、`EditorUtility.SetDirty`、`AssetDatabase.SaveAssets` を使用する。
 - `AssetDatabase.Refresh` をループ内や頻繁に呼び出さない。
 - ファイル生成前に出力先と内容を検証し、既存ファイルを上書きする条件を明確にする。
