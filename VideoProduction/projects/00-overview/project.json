@@ -1,7 +1,20 @@
-﻿{
-  "title": "Symphony Framework 解説 #0 全体像と導入",
-  "description": "Symphony Frameworkで何ができるか、導入方法、最初に試す手順を解説します。\n\nVOICEVOX:冥鳴ひまり",
-  "tags": ["Unity", "C#", "Symphony Framework"],
+{
+  "title": "Symphony Framework 全体概要＆実機デモ — 10分でわかる全体像と導入メリット",
+  "description": "ActionGameSampleの実機映像を交え、Symphony Frameworkの全体像・音楽用語の意味・導入メリットを一気通貫で解説します。\n\n■ 公式ドキュメント\nhttps://hibiki5201.github.io/SymphonyFramework/\nGitHub: https://github.com/HIBIKI5201/SymphonyFramework\n\n■ 前後の動画\n次の動画 #00-B 2Dアクションサンプル解説: （公開準備中）\n\nVOICEVOX:冥鳴ひまり",
+  "tags": [
+    "Unity",
+    "C#",
+    "Symphony Framework",
+    "ゲーム開発",
+    "Unity6"
+  ],
   "privacy": "unlisted",
-  "module": "全体像"
+  "module": "全体像と導入メリット",
+  "base_description": "ActionGameSampleの実機映像を交え、Symphony Frameworkの全体像・音楽用語の意味・導入メリットを一気通貫で解説します。",
+  "youtube": {
+    "video_id": "hl0UhqqjGB4",
+    "url": "https://youtu.be/hl0UhqqjGB4",
+    "privacy": "unlisted",
+    "uploaded_at": "2026-12-07"
+  }
 }

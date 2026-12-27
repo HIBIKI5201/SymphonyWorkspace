@@ -1,0 +1,15 @@
+{
+  "title": "【スタートアップ】2Dアクションサンプル（ActionGameSample）完全解説 — 動くゲームで学ぶ導入＆設計",
+  "description": "Package Manager から Action Game Sample を導入し、5シーン構成・各モジュールの噛み合い方・自分のゲームへ流用するコツまで一気通貫で解説します。\n\n■ 公式ドキュメント\nhttps://hibiki5201.github.io/SymphonyFramework/SamplesGuide.html\nGitHub: https://github.com/HIBIKI5201/SymphonyFramework\n\n■ 前後の動画\n前の動画 #00-A 全体概要＆実機デモ: https://youtu.be/hl0UhqqjGB4\n次の動画 #00-C 初心者ハンズオン実践入門: （公開準備中）\n\nVOICEVOX:冥鳴ひまり",
+  "tags": [
+    "Unity",
+    "C#",
+    "Symphony Framework",
+    "ActionGameSample",
+    "Unity6",
+    "チュートリアル"
+  ],
+  "privacy": "unlisted",
+  "module": "2Dアクションサンプル解説",
+  "base_description": "Package Manager から Action Game Sample を導入し、5シーン構成・各モジュールの噛み合い方・自分のゲームへ流用するコツまで一気通貫で解説します。"
+}

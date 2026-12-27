@@ -12,6 +12,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import check_project
+import check_script_sync
 import movie_common
 import slide_kit
 
@@ -132,6 +133,44 @@ class InitAndCheckProjectTests(unittest.TestCase):
             self.assertEqual(warnings, [])
             self.assertGreaterEqual(summary["voices"], 1)
             self.assertEqual(summary["images"], 4)
+
+
+class HybridAndSyncTests(unittest.TestCase):
+    def test_chapter_and_clip_directives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sp = os.path.join(tmp, "script.txt")
+            with open(sp, "w", encoding="utf-8") as f:
+                f.write("[チャプター: 導入]\n")
+                f.write("[クリップ: demo.mp4 start=2 end=12 speed=1.5 mode=clip fallback=title.png]\n")
+                f.write("冥鳴ひまり: テストです。\n")
+            events = movie_common.parse_script(sp)
+            self.assertEqual(events[0], ("chapter", "導入"))
+            self.assertEqual(events[1][0], "clip")
+            spec = events[1][1]
+            self.assertEqual(spec["file"], "demo.mp4")
+            self.assertEqual(spec["start"], 2.0)
+            self.assertEqual(spec["end"], 12.0)
+            self.assertEqual(spec["speed"], 1.5)
+            self.assertEqual(spec["mode"], "clip")
+            self.assertEqual(spec["fallback"], "title.png")
+
+    def test_format_timestamp(self):
+        self.assertEqual(movie_common.format_timestamp(0), "0:00")
+        self.assertEqual(movie_common.format_timestamp(75), "1:15")
+        self.assertEqual(movie_common.format_timestamp(3725), "1:02:05")
+
+    def test_check_script_sync_detects_japanese_adjacent_legacy_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sp = os.path.join(tmp, "script.txt")
+            with open(sp, "w", encoding="utf-8") as f:
+                f.write("冥鳴ひまり: LoadRequestを使ってロードします。\n")
+                f.write("冥鳴ひまり: Movimentoを使ってロードします。\n")
+            from pathlib import Path
+            symbols = check_script_sync.load_deprecated_symbols()
+            patterns = check_script_sync.build_symbol_patterns(symbols)
+            findings = check_script_sync.check_script_file(Path(sp), patterns)
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0][1], "LoadRequest")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,100 @@
+# #00-B 2Dアクションサンプル（ActionGameSample）スタートアップ解説編（目標尺：10〜12分）
+
+[チャプター: 導入と最速起動]
+[画像: title.png]
+[表情: smile]
+冥鳴ひまり: 今回はスタートアップの中核回として、全 Runtime モジュールを組み合わせた 2D アクションゲーム、ActionGameSample を丸ごと解剖します。
+冥鳴ひまり: ただ動かすだけでなく、5 つのシーンがどう切り替わり、どのモジュールがどこで噛み合っているのかを、コードと画面の両方で追っていきましょう。
+
+[クリップ: import_and_boot.mp4 start=0 end=45 speed=1.0 mode=pip fallback=import_boot.png]
+[表情: explain]
+冥鳴ひまり: まずは導入と最速起動です。Unity の Package Manager を開いて Symphony Framework を選び、Samples タブから Action Game Sample をインポートしてください。
+冥鳴ひまり: 画像も効果音も BGM も、このサンプル用に作られた CC0 の自作素材なので、外部アセットを追加で入れる必要はありません。
+冥鳴ひまり: インポートしたら、Window、SymphonyFramework、Setup を開いて、全ての Runtime モジュールを ON にして「適用して閉じる」を押します。
+冥鳴ひまり: あとは ActionGameSample シーンを開いて Play ボタンを押すだけです。
+[表情: good]
+冥鳴ひまり: 初回だけは、5 つのシーンが Build Settings に未登録なので画面に案内ボタンが出ます。「登録して、Play Mode を終える」を押して、もう一度 Play すればすぐに遊べます。
+冥鳴ひまり: ちなみに AudioMixer に BGM や SE のグループが無くても、自動で通常の AudioSource にフォールバックして鳴るので、まずはそのまま動かして大丈夫です。
+
+[チャプター: 5シーン構成と Suite 共有]
+[クリップ: scene_hierarchy_suite.mp4 start=0 end=50 speed=1.0 mode=pip fallback=five_scenes.png]
+[表情: explain]
+冥鳴ひまり: 動かしてみたら、次は全体構造を見てみましょう。ActionGameSample は 5 つのシーンでできています。
+冥鳴ひまり: 常に残る入口シーンの ActionGameSample。ここに Controller とカメラだけが置かれています。
+冥鳴ひまり: そして画面に応じて入れ替わるのが、Title、Hud、Stage1、Stage2 の 4 つです。
+冥鳴ひまり: タイトルは Attacca で単体ロードします。ステージ 1 とステージ 2 は、それぞれ SuiteAsset として定義されています。
+冥鳴ひまり: 注目ポイントは、ActionGameSample_Stage1Asset も ActionGameSample_Stage2Asset も、どちらも共通の ActionGameSample_Hud を Depends On に入れているところです。
+
+[画像: enter_stage_code.png]
+[表情: good]
+冥鳴ひまり: 実際の切り替えコード、ActionGameSample_Controller の EnterStageAsync を見てみましょう。
+冥鳴ひまり: 暗転してから StopWatch.Start で計測を始め、先に次のステージの SuiteAsset をロードし、そのあとで前の SuiteAsset をアンロードしています。
+[表情: explain]
+冥鳴ひまり: この「次を先ロード、前を後アンロード」の順番にしているから、両方に含まれている Hud シーンの保持カウントが 0 にならず、一度も閉じないままステージだけが入れ替わります。
+冥鳴ひまり: もちろん、Attacca.CrossLoadAsync を使えば、同じ共通シーン保護を 1 行の呼び出しで安全に行うこともできます。
+
+[画像: controller_flow.png]
+[表情: explain]
+冥鳴ひまり: 続いて、ゲーム全体の進行を司る ActionGameSample_Controller の RunAsync です。
+冥鳴ひまり: まず Manuscript.LoadAsync でセーブデータを読み込み、Partitura.Register でセーブデータと Catalog アセットを登録します。
+冥鳴ひまり: 次に、ActionGameSample_Session を Partitura.CreateInstance で生成しています。コンストラクタが受け取る SaveData は、登録済みのものから自動で解決されます。
+冥鳴ひまり: そのあとは while ループで、ShowTitleAsync と PlayGameAsync をひたすら繰り返すだけです。
+[表情: good]
+冥鳴ひまり: シーン遷移やフェード、セーブ待ちが全部 1 つの async メソッドに並んでいるので、ゲーム全体の流れが上から下へそのまま読めます。
+
+[チャプター: Partitura と IInitializeAsync]
+[画像: partitura_di.png]
+[表情: explain]
+冥鳴ひまり: ここからは各シーンがどうやってデータを受け取っているか、Partitura の連携を追います。
+冥鳴ひまり: まず ActionGameSample_Session は、UnityEngine を一切参照しないピュアな C# クラスです。残機、コイン、制限時間、最高記録更新だけを持っています。
+冥鳴ひまり: Title や Hud や Stage は、互いに直接参照を持たず、すべて IInjectable を実装して必要なサービスを受け取ります。
+冥鳴ひまり: たとえば ActionGameSample_Hud は IInjectable の型引数に Session だけを指定しているので、ステージ側の実装をまったく知らなくても残機やコインを描けます。
+冥鳴ひまり: 一方で Title 画面のように呼び出し側から待たれたい画面は、OnEnable で Partitura.Register し、OnDisable で Unregister しています。
+冥鳴ひまり: これによって Controller 側は、await Partitura.Get の Started で「はじめる」が押されるまで綺麗に待機できるわけです。
+
+[画像: stage_init.png]
+[表情: explain]
+冥鳴ひまり: ステージ側の要である ActionGameSample_Stage を見てみましょう。ここには IInjectable と IInitializeAsync の 2 つが実装されています。
+冥鳴ひまり: Attacca がステージシーンをロードすると、ルート GameObject にある Stage へ Session、Audio、Catalog を自動注入し、続けて InitializeAsync を呼び出して完了を待ちます。
+冥鳴ひまり: InitializeAsync の中では BuildTilesAsync を走らせ、1 フレームに 12 列ずつ地形を作って、画面が固まらないようにしています。
+[表情: good]
+冥鳴ひまり: ロード完了の時点で地形も敵もコインも全部揃っているため、Controller が暗転を明けた瞬間に「まだ床が無い」という事故が絶対に起きません。
+
+[チャプター: Fermata ポーズと Sonority 音声]
+[クリップ: pause_and_audio.mp4 start=0 end=45 speed=1.0 mode=pip fallback=fermata_pause.png]
+[表情: explain]
+冥鳴ひまり: 次はポーズ制御と演出です。ActionGameSample_PauseCategory に、IPausable を継承した空のインターフェース、IActionGameSample_Gameplay が 1 行だけ定義されています。
+冥鳴ひまり: Player と Enemy はこのインターフェースを実装し、OnEnable で Fermata.Register、OnDisable で Unregister します。
+冥鳴ひまり: Esc キーや Start ボタンを押すと、Fermata.SetPause にこのカテゴリーを指定して反転させています。
+冥鳴ひまり: Time.timeScale は触っていないので、ポーズ中も暗転フェードやポーズ画面のボタンは滑らかに動きます。
+[表情: good]
+冥鳴ひまり: さらに細かいこだわりとして、コイン取得時の浮き上がり演出には Tween.PausableTweening を使っています。だからコインが宙に浮いた瞬間にポーズを押すと、演出も空中でピタッと止まります。
+
+[画像: sonority_audio.png]
+[表情: explain]
+冥鳴ひまり: 音声まわりは ActionGameSample_Audio にまとまっています。
+冥鳴ひまり: コンストラクタで Sonority.TryGetSource を使い、BGM と SE のグループを探します。
+冥鳴ひまり: もしプロジェクトの AudioConfig にグループが登録されていれば Sonority 経由で再生し、音量変更も Sonority.SetVolume に 0 から 1 の比率を渡します。
+冥鳴ひまり: グループがまだ設定されていない場合でも、フォールバックとして自前の AudioSource を足す設計なので、導入直後のサンプル体験を邪魔しません。
+[表情: think]
+冥鳴ひまり: ちなみに Sonority の AudioSource はシーンをまたいで生き残るので、Controller の OnDestroy で StopBgm を呼んで後始末しているのも大事なポイントです。
+
+[チャプター: Manuscript セーブと Debug HUD]
+[クリップ: debug_hud_and_save.mp4 start=0 end=40 speed=1.0 mode=pip fallback=manuscript_debug.png]
+[表情: explain]
+冥鳴ひまり: セーブデータとデバッグの確認も見ておきましょう。
+冥鳴ひまり: ActionGameSample_SaveData は Content を継承したシンプルなクラスで、BestCoins、BestSeconds、BgmVolume、SeVolume の 4 つだけを持っています。
+冥鳴ひまり: クリアやゲームオーバー時は、SymphonyTask.WhenAll でセーブ処理と結果メッセージ表示を並列に待っています。
+冥鳴ひまり: これにより、保存が長引いても表示を待たせず、表示が先に終わっても保存を途中で打ち切らない、安全なリザルト処理になります。
+冥鳴ひまり: さらに HUD.AddText で現在のステージ名と保持中シーン一覧を出しているので、Play Mode 中に Shift と D と P を押せば、Suite の保持状態を画面で確認できます。
+
+[チャプター: 自分のゲームへ流用するコツ]
+[画像: reuse_tips.png]
+[表情: smile]
+冥鳴ひまり: 最後に、このサンプルを自分のゲームへ流用するコツを三つにまとめます。
+冥鳴ひまり: 一つ目。常駐シーンに Controller を置いて、タイトルからリザルトまでを 1 本の async メソッドで書くこと。遷移の迷子が消えます。
+冥鳴ひまり: 二つ目。ゲームの進行状態を、Unity に依存しないピュアな C# の Session クラスへ切り出すこと。UI 差し替えやテストが劇的に楽になります。
+冥鳴ひまり: 三つ目。ポーズカテゴリーを用途ごとの空インターフェースに分けること。メニュー、演出、ヒットストップを干渉させずに制御できます。
+[間: 0.4]
+冥鳴ひまり: スクリプトごとの詳しい一覧と図は、公式ドキュメントの SamplesGuide ページにまとめてあります。
+冥鳴ひまり: 次の動画 #00-C では、空のプロジェクトから自分の手で組み上げるハンズオンを進めます。ぜひこのまま続けてご覧ください。

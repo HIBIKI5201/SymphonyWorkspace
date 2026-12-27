@@ -1,0 +1,94 @@
+# #00-C 初心者ハンズオン編（目標尺：12〜15分・GameJam 入門統合）
+
+[チャプター: ゴール提示と UPM 導入]
+[画像: title.png]
+[表情: smile]
+冥鳴ひまり: 今回は、空の Unity プロジェクトから自分の手で Symphony Framework を組み上げる、実践ハンズオン入門編です。
+冥鳴ひまり: 導入から、Enum の自動生成、Inspector 属性、サービス共有、シーン遷移、BGM、セーブ、Debug HUD まで、ミニゲーム開発の土台を 1 本で完成させます。
+
+[クリップ: upm_and_enum.mp4 start=0 end=60 speed=1.0 mode=pip fallback=goal_and_upm.png]
+[表情: explain]
+冥鳴ひまり: まずゴールです。Title シーンと Game シーンを用意し、スコアを跨いで共有しつつ、ボタンを押すと非同期で遷移し、BGM が鳴ってハイスコアが保存される構成を作ります。
+冥鳴ひまり: では Unity 6 の新規プロジェクトで、Window、Package Manager を開きます。
+冥鳴ひまり: 左上のプラスボタンから、Install package from git URL を選び、Symphony Framework のリポジトリ URL を入力してください。
+冥鳴ひまり: チームでバージョンを固定するなら、manifest.json の URL の末尾にシャープ v7.11.1 のように付けます。
+[表情: good]
+冥鳴ひまり: Addressables や Input System などの依存パッケージは、自動で一緒に解決されます。
+
+[チャプター: Setup と AutoEnumGenerator]
+[画像: setup_and_enum.png]
+[表情: explain]
+冥鳴ひまり: コンパイルが終わると、Symphony Framework Setup ウィンドウが自動で開きます。
+冥鳴ひまり: 新規プロジェクトではすべての機能が最初は OFF なので、今回のハンズオンでは「すべて ON」を押して、「適用して閉じる」をクリックしましょう。
+冥鳴ひまり: これにより、Assets、Settings、SymphonyFramework の下に、FeatureConfig や AudioConfig などの設定アセットが自動生成されます。
+冥鳴ひまり: もし設定し忘れると、呼び出し時に NotInitializedException が飛ぶので、最初にここを確認する癖をつけておくと安心です。
+冥鳴ひまり: 次に、Title シーンと Game シーンを作って、Build Profiles または Build Settings の Scene List へ追加します。
+冥鳴ひまり: 保存した瞬間、AutoEnumGenerator が裏で動き、Assets、Scripts、SymphonyFramework の中に SceneListEnum.cs が自動生成されます。
+[表情: good]
+冥鳴ひまり: これで、シーン名を文字列で手入力する必要は無くなりました。タイポしてもコンパイルエラーで即座に気づけます。
+
+[チャプター: InspectorAttributes ライブ体験]
+[クリップ: attributes_live.mp4 start=0 end=45 speed=1.0 mode=pip fallback=inspector_attributes.png]
+[表情: explain]
+冥鳴ひまり: 次に、導入した直後から効果を感じやすい InspectorAttributes を試してみましょう。
+冥鳴ひまり: 適当なスクリプトを作って、フィールドに DisplayText、ReadOnly、TagSelector、SceneNameSelector、SubclassSelector を付けてみます。
+冥鳴ひまり: Inspector を開くと、ReadOnly は編集不可のグレー表示に、TagSelector と SceneNameSelector はドロップダウンに変化しました。
+冥鳴ひまり: さらに SerializeReference と SubclassSelector を組み合わせると、インターフェースや基底クラスの派生型をドロップダウンで切り替えられます。
+[表情: good]
+冥鳴ひまり: SceneNameSelector や SubclassSelector には、nameof で絞り込みメソッド名も渡せるので、戦闘シーンだけ選ぶといった制御も簡単です。
+
+[チャプター: Partitura と Attacca でシーン遷移]
+[画像: partitura_service.png]
+[表情: explain]
+冥鳴ひまり: ここからが本題です。まず Partitura を使って、シーンを跨ぐ ScoreService を作ります。
+冥鳴ひまり: OnEnable で Partitura.Register に this と LifetimeEnum.Scene を渡し、OnDisable で Partitura.Unregister を呼びます。
+冥鳴ひまり: これが基本の対になります。Singleton のような static Instance は一切書いていません。
+冥鳴ひまり: 受け取る側のスクリプトでは、Partitura.Get で取得するか、IInjectable を実装して自動注入で受け取ります。
+[表情: good]
+冥鳴ひまり: もし相手がまだ登録されていないかもしれない場面なら、例外の出ない TryGet や、登録まで待てる GetAsync を選んでください。
+
+[画像: attacca_transition.png]
+[表情: explain]
+冥鳴ひまり: 次は、Attacca で Title から Game へシーンを切り替えます。
+冥鳴ひまり: Movimento に nameof の SceneListEnum.Game と priority 10 を渡して、await Attacca.LoadAsync を呼びます。
+冥鳴ひまり: 進捗は IProgress でそのまま受け取れるので、ロードバーの更新もシンプルです。
+冥鳴ひまり: 前のシーンを残さず入れ替えたいときは、Attacca.CrossLoadAsync に Title と Game を渡します。
+冥鳴ひまり: 既定の LoadFirst なら、Game シーンのロードと初期化が終わるまで Title が動き続けるため、画面が真っ暗になる隙間を防げます。
+[表情: think]
+冥鳴ひまり: ここで 1 つ注意点です。CrossLoadAsync を呼ぶスクリプトは、切り替えでアンロードされない常駐シーンに置いてください。
+
+[チャプター: Sonority と Manuscript を追加]
+[画像: sonority_audio.png]
+[表情: explain]
+冥鳴ひまり: では、ゲームに音を足しましょう。まず AudioMixer を 1 つ作り、Master の下に BGM と SE のグループを追加します。
+冥鳴ひまり: 各グループの Volume を右クリックして Expose Volume to script を選び、分かりやすい名前を付けます。
+冥鳴ひまり: 次に AudioConfig.asset を開き、作った AudioMixer と、グループ名、公開パラメーター名を登録します。
+冥鳴ひまり: すると AudioGroupTypeEnum も自動更新されます。コードからは Sonority.TryGetSource で AudioSource を取得して再生します。
+冥鳴ひまり: 音量を変えたいときは、Sonority.SetVolume に 0 から 1 の比率を渡すだけです。面倒な dB 変換を自分で書く必要はありません。
+
+[画像: manuscript_save.png]
+[表情: explain]
+冥鳴ひまり: 続けて、ハイスコアを Manuscript で保存・復元できるようにします。
+冥鳴ひまり: Serializable を付けて Content を継承した PlayerSaveData クラスを作り、BestScore フィールドを持たせます。
+冥鳴ひまり: 起動時に await Manuscript.LoadAsync で読み込むと、そのインスタンスが型ごとにキャッシュされます。
+冥鳴ひまり: スコアを更新したら、キャッシュの値を書き換えて await Manuscript.SaveAsync を呼ぶだけです。
+[表情: good]
+冥鳴ひまり: 保存先を PlayerPrefs からファイル保存に変えたいときも、コードを変えずに Project Settings の Manuscript から Loader を選ぶだけで完了します。
+冥鳴ひまり: 破損データを検知してバックアップから戻したいときは、LoadWithResultAsync の Status を確認してください。
+
+[チャプター: Debug HUD 確認とまとめ]
+[クリップ: runtime_playmode.mp4 start=0 end=60 speed=1.0 mode=pip fallback=debug_hud_verify.png]
+[表情: explain]
+冥鳴ひまり: 最後に、作った構成が正しく動いているかを Debug HUD と Symphony Administrator で確認します。
+冥鳴ひまり: Play Mode に入ったら、Game View をクリックして Shift、D、P を同時に押してください。画面上に FPS やメモリ、登録したテキストが重なって表示されます。
+冥鳴ひまり: HUD.AddText にラムダ式を渡しておけば、現在のスコアや保持中シーン一覧もリアルタイムで確認できます。
+冥鳴ひまり: これらは開発環境だけで動き、通常のリリースビルドからは呼び出しごと取り除かれるので安心です。
+冥鳴ひまり: さらに Window、SymphonyFramework、Symphony Administrator のランタイムタブを開けば、Partitura の登録一覧、Attacca のシーン状態、Sonority の音量を一目で点検できます。
+
+[画像: summary_next.png]
+[表情: smile]
+冥鳴ひまり: お疲れさまでした。ここまでで、Enum 自動生成、Inspector 属性、サービス共有、シーン遷移、BGM、セーブ、Debug HUD までが一通りつながりました。
+冥鳴ひまり: 同じ手順の完全コードは、公式ドキュメントの QuickStart ページにそのままコピペできる形で置いてあります。
+冥鳴ひまり: ここから先は、各モジュールを深く掘り下げる #01 Attacca 以降の動画や、2D アクションサンプル解説 #00-B もあわせて活用してみてください。
+[間: 0.4]
+冥鳴ひまり: それでは、素敵なゲーム制作を。

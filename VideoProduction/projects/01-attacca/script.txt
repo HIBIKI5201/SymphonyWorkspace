@@ -1,39 +1,75 @@
-﻿# Attacca 解説（冥鳴ひまり単独、約2分半）。英単語の読みは tools/glossary.json と {表示|読み} で指定する。
+# #01 Attacca 解説（現行 Movimento / Stretto 準拠・目標尺：6〜8分）
+
+[チャプター: SceneManager の課題と Attacca]
 [画像: title.png]
 [表情: normal]
-冥鳴ひまり: Attaccaは、イタリア語で「切れ目なく次へ」という意味です。シーンを途切れさせずにつなぐための、シーン遷移の入口になります。
+冥鳴ひまり: Attacca はイタリア語で「切れ目なく次へ」という意味です。シーンを途切れさせずに繋ぐ、シーン遷移の統一エントリーポイントです。
+冥鳴ひまり: 今回は最新の Movimento と Stretto による API 設計を、基本ロードから順序付き切替、段階的切替、初期化待機までまとめて解説します。
 
 [画像: problem.png]
 [表情: think]
-冥鳴ひまり: Unityの標準のSceneManager.LoadSceneだと、読み込みの進捗、依存の注入、初期化の完了待ちを、それぞれ自分で書くことになります。
+冥鳴ひまり: Unity 標準の SceneManager.LoadScene だけだと、読み込み進捗の通知、依存サービスの注入、非同期初期化の完了待ち、Active Scene の優先度判定を毎回自分で書くことになります。
 [表情: explain]
-冥鳴ひまり: Attaccaなら、この三つを一つの呼び出しにまとめられます。
+冥鳴ひまり: Attacca を使えば、これらを 1 つの async 呼び出しにまとめられます。だからロードが終わって戻った瞬間、そのシーンはもう安全に使える状態です。
+冥鳴ひまり: なお、1 つのシーンと優先度の組を Movimento、前後のシーンと切替順序の組を Stretto、依存関係を持つ複数シーンの組を Suite と呼びます。
 
+[チャプター: Movimento で非同期ロード]
 [画像: quickstart.png]
-冥鳴ひまり: 使い方は簡単です。シーン名と優先度を持つLoadRequestを作って、LoadAsyncに渡すだけです。
-冥鳴ひまり: 進捗はIProgressで受け取れます。成功するとtrueが返るので、続けてSetActiveSceneで、アクティブなシーンに切り替えられます。
+[表情: explain]
+冥鳴ひまり: まずは最小のロードコードです。シーン名と優先度を持つ Movimento を作って、Attacca.LoadAsync に渡します。
+冥鳴ひまり: 進捗は標準の IProgress で受け取れるので、ロードバー更新も素直に書けます。
+冥鳴ひまり: 成功すると true が返るので、必要なら続けて SetActiveScene を呼んでアクティブシーンを切り替えます。
 [表情: good]
-冥鳴ひまり: 対象のシーンは、先にBuild Settingsへ追加しておいてくださいね。
+冥鳴ひまり: 対象のシーンはあらかじめ Build Settings へ追加しておいてください。AutoEnumGenerator の SceneListEnum を使えば、シーン名のタイポも防げます。
 
 [画像: priority.png]
 [表情: explain]
-冥鳴ひまり: ここで覚えておきたい仕組みが三つあります。
-冥鳴ひまり: 一つ目。シーンは、いつもAdditiveでロードされます。Singleを指定した場合も、先に読み込んでから、ほかのシーンを外します。
-冥鳴ひまり: 二つ目。アクティブなシーンは、優先度で決まります。今のシーン以上の優先度を持つシーンが、アクティブになります。
+冥鳴ひまり: 覚えておきたい仕組みが 3 つあります。
+冥鳴ひまり: 1 つ目。Attacca のシーンは常に Additive でロードされます。Single を指定した場合も、先に対象を眠らせてロードし、他のシーンを眠らせてから起こして、初期化完了後に他をアンロードします。
+冥鳴ひまり: 2 つ目。Active Scene は優先度で決まります。ロードしたシーンの優先度が今の Active Scene 以上なら、初期化後に自動でアクティブになります。
+冥鳴ひまり: 3 つ目。Suite が保持しているシーンは、シーン名を指定してもアンロードされません。警告を出して false を返すので、必ず SuiteAsset を渡して片付けます。
 
 [画像: init.png]
-冥鳴ひまり: 三つ目。ロードは、初期化が終わるまで完了しません。ルートのゲームオブジェクトへ依存を注入して、IInitializeAsyncを待ってから、trueを返します。
+[表情: explain]
+冥鳴ひまり: ロード完了のタイミングも重要です。
+冥鳴ひまり: シーンを読み込んだあと、ルート GameObject にある IInjectable へ Partitura から依存を自動注入し、続いて IInitializeAsync の完了を待ちます。
+冥鳴ひまり: そこまで終わって初めて true を返し、WhenLoaded コールバックも呼ばれます。
 [表情: good]
-冥鳴ひまり: だから、ロードが終わった時点で、そのシーンはもう使える状態です。
+冥鳴ひまり: もし注入や初期化で例外が出たら、読み込んだシーンを自動で片付けて InitializationException を投げるので、壊れたシーンが画面に残る事故を防げます。
 
-[画像: trouble.png]
+[チャプター: Stretto / CrossLoadAsync 4つの順序]
+[クリップ: crossload_demo.mp4 start=0 end=45 speed=1.0 mode=pip fallback=stretto_orders.png]
+[表情: explain]
+冥鳴ひまり: ここからが Attacca の真骨頂、Stretto と CrossLoadAsync によるシーン切り替えです。
+冥鳴ひまり: 切り替えの順序は CrossLoadOrderEnum で 4 種類から選べます。
+冥鳴ひまり: 既定の LoadFirst は、次のシーンを眠らせてロードし、用意できたら前を眠らせて次を起こし、最後に前をアンロードします。失敗しても前のシーンがそのまま動く安全な方式です。
+冥鳴ひまり: UnloadFirst は先に前をアンロードしてから次をロードするため、2 シーンを同時にメモリへ載せたくない大規模ステージ向けです。暗転幕を先に閉じておきます。
+冥鳴ひまり: Parallel は前のアンロードと次のロードを同時実行して待ち時間を縮めます。
+冥鳴ひまり: Overlap は次を動く状態でロードしてから前をアンロードするため、演出で重ねたいときに使いますが、同じ型の二重登録には注意が必要です。
+[表情: good]
+冥鳴ひまり: しかも SuiteAsset と Movimento を自由に組み合わせて渡せて、前後の両方に含まれる共通シーンは落とさず、眠らせずに維持されます。
+
+[チャプター: 段階切替と IInitializeAsync]
+[画像: staged_crossload.png]
+[表情: explain]
+冥鳴ひまり: さらに、ロード待ちを隠したい場面では、切り替えを 3 段階に分けられます。
+冥鳴ひまり: PrepareCrossLoadAsync でタイトルを動かしたまま裏でゲームシーンを用意し、スタートボタンが押されたら EnterCrossLoadAsync で入れ替え、暗転明けに CompleteCrossLoadAsync で前のシーンを片付けます。
+冥鳴ひまり: やっぱりやめる場合は CancelCrossLoadAsync で綺麗に取り消せます。段階操作で使える順序は LoadFirst と Overlap です。
 [表情: think]
-冥鳴ひまり: うまくいかないときは、この表を見てください。
-冥鳴ひまり: Build Settingsに無いシーンはfalseが返ります。依存の注入か初期化に失敗すると、InitializationExceptionが投げられます。
-冥鳴ひまり: SceneManager.LoadSceneで遷移すると、優先度も依存の注入も働かないので、遷移は必ずAttaccaを使いましょう。
+冥鳴ひまり: Prepare が true を返したら、必ず Complete か Cancel で最後まで終えてください。途中で残すと次の切り替えを始められません。
+
+[チャプター: よくあるトラブルとまとめ]
+[クリップ: admin_attacca.mp4 start=0 end=30 speed=1.0 mode=pip fallback=trouble.png]
+[表情: think]
+冥鳴ひまり: 最後によくあるつまずきポイントです。
+冥鳴ひまり: Build Settings に無いシーンは false が返ります。注入や初期化の失敗は InitializationException の InnerException を確認してください。
+冥鳴ひまり: IInitializeAsync の中で自分自身のシーンの LoadAsync や WaitForLoadAsync を待つとデッドロックします。自分の完了待ちは WhenLoaded を使いましょう。
+冥鳴ひまり: CrossLoadAsync を呼ぶスクリプトとフェード UI は、切り替えでアンロードされない常駐シーンに置いてください。
+冥鳴ひまり: また、切り替え対象シーンのサービス登録は Awake と OnDestroy ではなく、OnEnable と OnDisable を使うと安全に交換されます。
 
 [画像: summary.png]
 [表情: smile]
-冥鳴ひまり: まとめです。ロードはLoadAsync、アクティブの切り替えはSetActiveScene、状態はGetSceneInfosで確かめられます。
-冥鳴ひまり: ロードの詳しいオーバーロードや実践レシピは、公式ドキュメントのAttaccaのページにまとめてあります。
-冥鳴ひまり: 複数のシーンを依存の順にまとめて読み込みたいときは、次の動画のSuiteを使います。
+冥鳴ひまり: まとめです。単体ロードは Movimento と LoadAsync、順序付き切替は Stretto と CrossLoadAsync、裏ロードは Prepare・Enter・Complete・Cancel で扱えます。
+冥鳴ひまり: 状態の確認は GetSceneInfos や TryGetStrettoInfo、そして Symphony Administrator の Attacca パネルから行えます。
+冥鳴ひまり: 詳しいオーバーロード一覧や状態遷移表は、公式ドキュメントの Attacca ページにまとめてあります。
+冥鳴ひまり: 依存関係のある複数シーンを定義して束ねたいときは、次の動画 #2 Suite をご覧ください。

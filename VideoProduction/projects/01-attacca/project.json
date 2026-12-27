@@ -1,7 +1,22 @@
-﻿{
-  "title": "Symphony Framework 解説 #1 Attacca シーン遷移",
-  "description": "Symphony FrameworkのAttaccaで、シーンの非同期ロード、進捗、Active Sceneの切り替え、初期化の待機を行う方法を解説します。\n\nVOICEVOX:冥鳴ひまり",
-  "tags": ["Unity", "C#", "Symphony Framework", "Attacca"],
+{
+  "title": "Symphony Framework 解説 #1 Attacca — Movimento / Stretto で切れ目なく次のシーンへ",
+  "description": "現行 API（Movimento / Stretto / CrossLoadAsync / 段階切替）準拠で、Attacca の非同期ロード・優先度制御・4つの切替順序・IInitializeAsync 完了待機を解説します。\n\n■ 公式ドキュメント\nhttps://hibiki5201.github.io/SymphonyFramework/Modules/Attacca.html\nGitHub: https://github.com/HIBIKI5201/SymphonyFramework\n\n■ 前後の動画\n前の動画 #00-C 初心者ハンズオン実践入門: （公開準備中）\n次の動画 #2 Suite（複数シーンの依存順一括ロード）: https://youtu.be/OsToGts3egI\n\nVOICEVOX:冥鳴ひまり",
+  "tags": [
+    "Unity",
+    "C#",
+    "Symphony Framework",
+    "Attacca",
+    "Movimento",
+    "Stretto",
+    "シーン遷移"
+  ],
   "privacy": "unlisted",
-  "module": "Attacca"
+  "module": "Attacca",
+  "base_description": "現行 API（Movimento / Stretto / CrossLoadAsync / 段階切替）準拠で、Attacca の非同期ロード・優先度制御・4つの切替順序・IInitializeAsync 完了待機を解説します。",
+  "youtube": {
+    "video_id": "j8qJpjppmsU",
+    "url": "https://youtu.be/j8qJpjppmsU",
+    "privacy": "unlisted",
+    "uploaded_at": "2026-12-07"
+  }
 }

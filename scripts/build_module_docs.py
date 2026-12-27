@@ -22,13 +22,16 @@ WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = WORKSPACE_ROOT / "Assets" / "SymphonyFramework"
 DOCUMENTATION_ROOT = PACKAGE_ROOT / "Documentation~"
 MODULES_ROOT = DOCUMENTATION_ROOT / "Modules"
+IMAGES_SOURCE_ROOT = DOCUMENTATION_ROOT / "Images"
 VIDEOS_MANIFEST = DOCUMENTATION_ROOT / "videos.json"
 HTML_ROOT = DOCUMENTATION_ROOT / "Html"
 ASSETS_ROOT = HTML_ROOT / "assets"
 DOCS_JS_OUTPUT = ASSETS_ROOT / "docs.js"
 SEARCH_INDEX_OUTPUT = ASSETS_ROOT / "search-index.js"
 DIAGRAMS_ROOT = HTML_ROOT / "Diagrams"
+IMAGES_OUTPUT_ROOT = HTML_ROOT / "Images"
 INDEX_OUTPUT = HTML_ROOT / "index.html"
+MERMAID_CONFIG_PATH = WORKSPACE_ROOT / "scripts" / "mermaid-dark.json"
 # 索引の正本。存在する場合は他の文書と同じ経路で変換し、組み立ては行わない。
 INDEX_SOURCE = DOCUMENTATION_ROOT / "index.md"
 
@@ -40,6 +43,8 @@ MERMAID_CLI_PACKAGE = "@mermaid-js/mermaid-cli@11"
 # SVGの生成には Node が要るが、`--check` は Node の無い環境でも通す必要がある。
 # そのため build() は「どの図が要るか」を集めるだけにし、実際の描画は write() で行う。
 REQUIRED_DIAGRAMS: dict[str, str] = {}
+# build() が集める、参照された画像ファイル（正本Path → Html/Images配下の出力Path）。
+REQUIRED_IMAGES: dict[Path, Path] = {}
 
 # 索引がモジュール文書を並べる順。README・AGENTS.mdの導線と同じ順序にする。
 # **索引そのものはMarkdownが正本であり、ここから生成しない。** この定数は
@@ -60,50 +65,261 @@ MODULE_ORDER = (
     "BuildValidation",
 )
 
+# 左サイドバーのカテゴリ定義（存在する文書のみ自動表示される）。
+SIDEBAR_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "はじめに",
+        (
+            ("index.md", "トップ"),
+            ("QuickStart.md", "クイックスタート"),
+            ("GlossaryAndArchitecture.md", "全体像・音楽用語マップ"),
+            ("SamplesGuide.md", "2Dアクションサンプル解説"),
+            ("README.md", "README"),
+        ),
+    ),
+    (
+        "コアモジュール",
+        (
+            ("Modules/Partitura.md", "Partitura"),
+            ("Modules/Attacca.md", "Attacca"),
+            ("Modules/Suite.md", "Suite"),
+            ("Modules/Manuscript.md", "Manuscript"),
+            ("Modules/Sonority.md", "Sonority"),
+            ("Modules/Fermata.md", "Fermata"),
+            ("Modules/Debug.md", "Debug"),
+        ),
+    ),
+    (
+        "開発支援・ユーティリティ",
+        (
+            ("Modules/Utility.md", "Utility"),
+            ("Modules/InspectorAttributes.md", "InspectorAttributes"),
+            ("Modules/AutoEnumGenerator.md", "AutoEnumGenerator"),
+        ),
+    ),
+    (
+        "Editor・ビルド・配布",
+        (
+            ("EditorTools.md", "Editor Tools"),
+            ("Modules/ProjectStructureTools.md", "ProjectStructureTools"),
+            ("Modules/BuildValidation.md", "BuildValidation"),
+            ("Modules/AssetStoreToolsPackager.md", "AssetStoreToolsPackager"),
+        ),
+    ),
+    (
+        "実践・移行・運用",
+        (
+            ("Recipes.md", "逆引きレシピ"),
+            ("Architecture.md", "Architecture"),
+            ("Migration7.md", "v7 移行ガイド"),
+            ("Deprecations.md", "非推奨 API"),
+            ("CHANGELOG.md", "Changelog"),
+        ),
+    ),
+    (
+        "AI エージェント連携",
+        (
+            ("AgentUsage.md", "Agent Usage"),
+            ("AgentVerification.md", "Agent Verification"),
+        ),
+    ),
+)
+
+IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+STANDALONE_IMAGE_PATTERN = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$")
 LINK_PATTERN = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
 # モジュール文書へのリンクからファイル名だけを取り出す。`./Modules/X.md` と
 # `./Documentation~/Modules/X.md` の両方に当たる。
 MODULE_LINK_PATTERN = re.compile(r"\]\((?:[^)]*/)?Modules/([A-Za-z0-9_]+)\.md[^)]*\)")
 CODE_SPAN_PATTERN = re.compile(r"`([^`]+)`")
 BOLD_PATTERN = re.compile(r"\*\*(.+?)\*\*")
+STRIKE_PATTERN = re.compile(r"~~(.+?)~~")
+ITALIC_PATTERN = re.compile(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)")
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 FENCE_PATTERN = re.compile(r"^\s*```\s*([^\s`]*)\s*$")
 BULLET_PATTERN = re.compile(r"^(\s*)-\s+(.*)$")
 ORDERED_PATTERN = re.compile(r"^(\s*)(\d+)\.\s+(.*)$")
+BLOCKQUOTE_PATTERN = re.compile(r"^\s*>\s?(.*)$")
+CALLOUT_HEAD_PATTERN = re.compile(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", re.IGNORECASE)
+DETAILS_OPEN_PATTERN = re.compile(r"^:::details(?:\s+(.+?))?\s*$")
+TABS_OPEN_PATTERN = re.compile(r"^:::tabs\s*$")
+TAB_OPEN_PATTERN = re.compile(r"^:::tab\s+(.+?)\s*$")
+CARDS_OPEN_PATTERN = re.compile(r"^:::cards\s*$")
+CONTAINER_CLOSE_PATTERN = re.compile(r"^:::\s*$")
 TABLE_DIVIDER_PATTERN = re.compile(r"^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$")
 RULE_PATTERN = re.compile(r"^-{3,}\s*$")
 SVG_ROOT_PATTERN = re.compile(r"<svg\b[^>]*>")
 SVG_VIEWBOX_PATTERN = re.compile(r'viewBox="([\d.\s-]+)"')
 PLACEHOLDER_PATTERN = re.compile("\x00(\\d+)\x00")
 
+CALLOUT_LABELS = {
+    "note": ("Note", "callout-note"),
+    "tip": ("Tip", "callout-tip"),
+    "important": ("Important", "callout-important"),
+    "warning": ("Warning", "callout-warning"),
+    "caution": ("Caution", "callout-caution"),
+}
+
 # 対応表に無い記法。見つけたら生成を止める。黙って素通しすると生成HTMLだけが静かに壊れる。
 UNSUPPORTED_PATTERNS = (
-    (re.compile(r"!\["), "画像"),
     (re.compile(r"<[a-zA-Z/!]"), "生のHTMLタグまたは自動リンク"),
     (re.compile(r"\]\["), "参照リンク"),
-    (re.compile(r"~~"), "打ち消し線"),
     (re.compile(r"\[\^"), "脚注"),
-    (re.compile(r"(?<!\*)\*(?!\*)"), "1つの`*`による強調"),
-    (re.compile(r"(?<!\w)_[^_\s][^_]*_(?!\w)"), "`_`による強調"),
+    (re.compile(r"(?<!\w)_[^_\s][^_]*_(?!\w)"), "`_`による強調（斜体は `*...*` を使用してください）"),
 )
 
 REPOSITORY_URL = "https://github.com/HIBIKI5201/SymphonyFramework"
+
+# ------------------------------------------------------------------ syntax highlighting
+
+CSHARP_KEYWORDS = {
+    "abstract", "as", "async", "await", "base", "bool", "break", "byte", "case", "catch",
+    "char", "checked", "class", "const", "continue", "decimal", "default", "delegate", "do",
+    "double", "else", "enum", "event", "explicit", "extern", "false", "finally", "fixed",
+    "float", "for", "foreach", "get", "goto", "if", "implicit", "in", "init", "int",
+    "interface", "internal", "is", "lock", "long", "namespace", "new", "null", "object",
+    "operator", "out", "override", "params", "partial", "private", "protected", "public",
+    "readonly", "record", "ref", "required", "return", "sbyte", "sealed", "set", "short",
+    "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true",
+    "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "var",
+    "virtual", "void", "volatile", "where", "while", "yield",
+}
+
+CSHARP_TOKEN_RE = re.compile(
+    r"(?P<cmt>//[^\n]*|/\*[\s\S]*?\*/)"
+    r'|(?P<str>\$?@"(?:""|[^"])*"|\$?"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\')'
+    r"|(?P<pre>^[ \t]*#[a-zA-Z_]\w*[^\n]*)"
+    r"|(?P<num>\b0[xX][0-9a-fA-F_]+\b|\b\d+(?:\.\d+)?[fFdDmMuUlL]*\b)"
+    r"|(?P<ident>\b[A-Za-z_@][A-Za-z0-9_]*\b)",
+    re.MULTILINE,
+)
+
+JSON_TOKEN_RE = re.compile(
+    r'(?P<key>"(?:\\.|[^"\\])*"(?=\s*:))'
+    r'|(?P<str>"(?:\\.|[^"\\])*")'
+    r"|(?P<num>-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)"
+    r"|(?P<kw>\b(?:true|false|null)\b)"
+)
+
+SHELL_TOKEN_RE = re.compile(
+    r"(?P<cmt>#[^\n]*)"
+    r'|(?P<str>"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\')'
+    r"|(?P<flag>(?<!\w)--?[a-zA-Z0-9_-]+)"
+    r"|(?P<kw>\b(?:cd|cp|echo|export|git|mkdir|mv|npm|npx|pip|python|python3|rm|set|uv)\b)"
+)
+
+YAML_TOKEN_RE = re.compile(
+    r"(?P<cmt>#[^\n]*)"
+    r"|(?P<key>^[ \t-]*[A-Za-z0-9_.-]+(?=\s*:))"
+    r'|(?P<str>"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\')'
+    r"|(?P<kw>\b(?:true|false|null|yes|no)\b)"
+    r"|(?P<num>\b\d+(?:\.\d+)?\b)",
+    re.MULTILINE,
+)
+
+
+def highlight_code(raw_code: str, language: str) -> str:
+    """ビルド時に軽量シンタックスハイライトを適用する（オフライン完全動作）。"""
+    lang = (language or "").strip().lower()
+    if lang in ("cs", "csharp", "c#"):
+        return _highlight_csharp(raw_code)
+    if lang in ("json", "jsonc"):
+        return _highlight_regex(raw_code, JSON_TOKEN_RE)
+    if lang in ("sh", "bash", "shell", "zsh", "ps1", "powershell", "cmd"):
+        return _highlight_regex(raw_code, SHELL_TOKEN_RE)
+    if lang in ("yaml", "yml"):
+        return _highlight_regex(raw_code, YAML_TOKEN_RE)
+    return html.escape(raw_code)
+
+
+def _highlight_csharp(code: str) -> str:
+    out: list[str] = []
+    pos = 0
+    for match in CSHARP_TOKEN_RE.finditer(code):
+        start, end = match.span()
+        if start > pos:
+            out.append(html.escape(code[pos:start]))
+        kind = match.lastgroup
+        token = match.group(0)
+        escaped = html.escape(token)
+        if kind == "cmt":
+            out.append(f'<span class="tok-cmt">{escaped}</span>')
+        elif kind == "str":
+            out.append(f'<span class="tok-str">{escaped}</span>')
+        elif kind == "pre":
+            out.append(f'<span class="tok-attr">{escaped}</span>')
+        elif kind == "num":
+            out.append(f'<span class="tok-num">{escaped}</span>')
+        elif kind == "ident":
+            if token in CSHARP_KEYWORDS:
+                out.append(f'<span class="tok-kw">{escaped}</span>')
+            elif token[0].isupper() and any(ch.islower() for ch in token[1:]):
+                # 呼び出し `Foo(` か型名 `Foo` かを後続文字で判定
+                next_char = code[end:end + 1]
+                prev_char = code[start - 1:start] if start > 0 else ""
+                if prev_char == "[":
+                    out.append(f'<span class="tok-attr">{escaped}</span>')
+                elif next_char == "(" and prev_char == ".":
+                    out.append(f'<span class="tok-fn">{escaped}</span>')
+                else:
+                    out.append(f'<span class="tok-type">{escaped}</span>')
+            else:
+                out.append(escaped)
+        else:
+            out.append(escaped)
+        pos = end
+    if pos < len(code):
+        out.append(html.escape(code[pos:]))
+    return "".join(out)
+
+
+def _highlight_regex(code: str, pattern: re.Pattern[str]) -> str:
+    out: list[str] = []
+    pos = 0
+    for match in pattern.finditer(code):
+        start, end = match.span()
+        if start > pos:
+            out.append(html.escape(code[pos:start]))
+        kind = match.lastgroup or "text"
+        escaped = html.escape(match.group(0))
+        css_map = {
+            "cmt": "tok-cmt",
+            "str": "tok-str",
+            "key": "tok-key",
+            "num": "tok-num",
+            "kw": "tok-kw",
+            "flag": "tok-attr",
+        }
+        cls = css_map.get(kind)
+        out.append(f'<span class="{cls}">{escaped}</span>' if cls else escaped)
+        pos = end
+    if pos < len(code):
+        out.append(html.escape(code[pos:]))
+    return "".join(out)
+
 
 STYLE = """
 :root {
   color-scheme: dark;
   --bg: #0d1117;
   --surface: #161b22;
-  --surface-hover: #1c2128;
+  --surface-elevated: #1c222d;
+  --surface-hover: #21262d;
   --fg: #e6edf3;
   --muted: #9198a1;
-  --border: #3d444d;
-  --code-bg: #161b22;
-  --link: #4493f8;
+  --border: #30363d;
+  --border-strong: #3d444d;
+  --code-bg: #11161d;
+  --link: #58a6ff;
   --accent: #ab7df8;
   --accent-soft: rgba(171, 125, 248, 0.14);
   --accent-border: rgba(171, 125, 248, 0.45);
   --ok: #3fb950;
+  --note: #58a6ff;
+  --tip: #3fb950;
+  --important: #ab7df8;
+  --warning: #d29922;
+  --caution: #f85149;
 }
 * { box-sizing: border-box; }
 body {
@@ -118,20 +334,43 @@ body {
 .site-header {
   position: sticky;
   top: 0;
-  z-index: 100;
-  background: rgba(22, 27, 34, 0.94);
-  backdrop-filter: blur(8px);
-  border-bottom: 2px solid var(--accent);
+  z-index: 120;
+  background: rgba(13, 17, 23, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(171, 125, 248, 0.25);
 }
 .site-header-inner {
-  max-width: 78rem;
+  max-width: 92rem;
   margin: 0 auto;
-  padding: 0.7rem 1.5rem;
+  padding: 0.65rem 1.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1.25rem;
   flex-wrap: wrap;
+}
+.site-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.sidebar-toggle-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+.sidebar-toggle-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
 }
 .site-brand {
   display: inline-flex;
@@ -140,7 +379,7 @@ body {
   color: var(--fg);
   text-decoration: none;
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
@@ -174,7 +413,7 @@ body {
   border-radius: 6px;
   color: var(--muted);
   text-decoration: none;
-  font-size: 0.875rem;
+  font-size: 0.86rem;
   font-weight: 500;
   line-height: 1.4;
   cursor: pointer;
@@ -213,7 +452,7 @@ body {
   overflow-y: auto;
   list-style: none;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-top: 2px solid var(--accent);
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
@@ -246,8 +485,8 @@ body {
   margin-left: 0.35rem;
   padding: 0.35rem 0.7rem;
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   color: var(--muted);
   font-size: 0.83rem;
   cursor: pointer;
@@ -261,43 +500,103 @@ body {
 .site-search-btn kbd {
   padding: 0.08rem 0.38rem;
   border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
   color: var(--muted);
   font-family: inherit;
   font-size: 0.72rem;
 }
 .doc-layout {
-  max-width: 78rem;
+  max-width: 92rem;
   margin: 0 auto;
-  padding: 2rem 1.5rem 5rem;
+  padding: 1.75rem 1.25rem 5rem;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 15.5rem;
-  gap: 2.25rem;
+  grid-template-columns: 16rem minmax(0, 1fr) 14.5rem;
+  gap: 2rem;
   align-items: start;
 }
-.doc-main {
-  min-width: 0;
-  max-width: 58rem;
-}
-.doc-toc {
+.doc-sidebar {
   position: sticky;
-  top: 4.5rem;
-  max-height: calc(100vh - 5.5rem);
+  top: 4.4rem;
+  max-height: calc(100vh - 5.2rem);
   overflow-y: auto;
-  padding: 0.9rem 1rem;
+  padding: 0.85rem 0.75rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
+}
+.sidebar-group { margin-bottom: 1rem; }
+.sidebar-group:last-child { margin-bottom: 0; }
+.sidebar-group-title {
+  margin: 0 0 0.35rem;
+  padding: 0 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.sidebar-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sidebar-list li { margin: 0.12rem 0; }
+.sidebar-link {
+  display: block;
+  padding: 0.32rem 0.55rem;
+  border-left: 2px solid transparent;
+  border-radius: 6px;
+  color: #c9d1d9;
+  text-decoration: none;
+  line-height: 1.4;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.sidebar-link:hover {
+  background: var(--surface-hover);
+  color: #ffffff;
+  text-decoration: none;
+}
+.sidebar-link.is-active {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(2px);
+}
+.sidebar-backdrop.is-open { display: block; }
+.doc-main {
+  min-width: 0;
+  max-width: 54rem;
+  width: 100%;
+  justify-self: center;
+}
+.doc-toc {
+  position: sticky;
+  top: 4.4rem;
+  max-height: calc(100vh - 5.2rem);
+  overflow-y: auto;
+  padding: 0.9rem 0.95rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.81rem;
   line-height: 1.45;
 }
 .doc-toc-title {
   margin: 0 0 0.55rem;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 .doc-toc ul {
@@ -305,8 +604,8 @@ body {
   padding: 0;
   list-style: none;
 }
-.doc-toc li { margin: 0.2rem 0; }
-.doc-toc li.toc-h3 { padding-left: 0.85rem; }
+.doc-toc li { margin: 0.18rem 0; }
+.doc-toc li.toc-h3 { padding-left: 0.8rem; }
 .doc-toc a {
   display: block;
   padding: 0.2rem 0.4rem;
@@ -350,10 +649,10 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
-  margin-bottom: 1.5rem;
-  padding-bottom: 0.75rem;
+  margin-bottom: 1.35rem;
+  padding-bottom: 0.7rem;
   border-bottom: 1px solid var(--border);
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--muted);
 }
 .doc-breadcrumb a {
@@ -361,28 +660,28 @@ body {
   text-decoration: none;
 }
 .doc-breadcrumb a:hover { text-decoration: underline; }
-.doc-breadcrumb .sep { color: var(--border); }
+.doc-breadcrumb .sep { color: var(--border-strong); }
 .doc-breadcrumb .current { color: var(--fg); font-weight: 600; }
 h1, h2, h3, h4, h5, h6 {
   line-height: 1.35;
-  margin: 2.25rem 0 0.75rem;
+  margin: 2.2rem 0 0.75rem;
   color: var(--fg);
   scroll-margin-top: 4.75rem;
 }
 h1 {
   font-size: 2rem;
   margin-top: 0;
-  padding-bottom: 0.5rem;
+  padding-bottom: 0.55rem;
   border-bottom: 2px solid var(--accent);
 }
 h2 {
-  font-size: 1.4rem;
-  padding: 0.15rem 0 0.3rem 0.7rem;
+  font-size: 1.38rem;
+  padding: 0.15rem 0 0.32rem 0.72rem;
   border-left: 3px solid var(--accent);
   border-bottom: 1px solid var(--border);
 }
-h3 { font-size: 1.18rem; }
-h4, h5, h6 { font-size: 1.05rem; }
+h3 { font-size: 1.15rem; color: #f0f6fc; }
+h4, h5, h6 { font-size: 1.03rem; }
 .heading-anchor {
   margin-left: 0.45rem;
   font-size: 0.85em;
@@ -394,9 +693,7 @@ h4, h5, h6 { font-size: 1.05rem; }
 }
 h2:hover .heading-anchor,
 h3:hover .heading-anchor,
-.heading-anchor:focus-visible {
-  opacity: 1;
-}
+.heading-anchor:focus-visible { opacity: 1; }
 .heading-anchor:hover {
   color: var(--accent);
   text-decoration: none;
@@ -411,18 +708,21 @@ li { margin: 0.3rem 0; }
 li > p:first-child { margin-top: 0; }
 li > p:last-child { margin-bottom: 0; }
 hr {
-  margin: 2.5rem 0;
+  margin: 2.25rem 0;
   border: 0;
   border-top: 1px solid var(--border);
 }
 strong { color: #ffffff; }
+em { color: #d2dbe5; font-style: italic; }
+del { color: var(--muted); text-decoration: line-through; }
 code {
-  padding: 0.15em 0.4em;
-  background: var(--code-bg);
-  border: 1px solid rgba(61, 68, 77, 0.75);
+  padding: 0.14em 0.4em;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
   border-radius: 5px;
   font-family: ui-monospace, "Cascadia Mono", Consolas, "Noto Sans Mono", monospace;
-  font-size: 0.88em;
+  font-size: 0.87em;
+  color: #e6edf3;
 }
 .code-block {
   margin: 1rem 0;
@@ -436,8 +736,8 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.3rem 0.75rem;
-  background: rgba(255, 255, 255, 0.03);
+  padding: 0.32rem 0.75rem;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   font-size: 0.75rem;
   color: var(--muted);
@@ -450,8 +750,8 @@ code {
 .code-copy-btn {
   padding: 0.15rem 0.55rem;
   border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
   color: var(--fg);
   font-size: 0.72rem;
   cursor: pointer;
@@ -471,7 +771,7 @@ code {
   border: 0;
   border-radius: 0;
   overflow-x: auto;
-  line-height: 1.55;
+  line-height: 1.58;
 }
 pre {
   margin: 1rem 0;
@@ -481,26 +781,209 @@ pre {
   border-left: 3px solid var(--accent);
   border-radius: 10px;
   overflow-x: auto;
-  line-height: 1.55;
+  line-height: 1.58;
 }
 pre code {
   padding: 0;
   background: none;
   border: 0;
   font-size: 0.85rem;
+  color: #e6edf3;
+}
+.tok-kw { color: #ff7b72; }
+.tok-type { color: #ffa657; }
+.tok-fn { color: #d2a8ff; }
+.tok-str { color: #a5d6ff; }
+.tok-num { color: #79c0ff; }
+.tok-cmt { color: #8b949e; font-style: italic; }
+.tok-attr { color: #d2a8ff; }
+.tok-key { color: #7ee787; }
+blockquote {
+  margin: 1rem 0;
+  padding: 0.65rem 1rem;
+  background: var(--surface);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 0 8px 8px 0;
+  color: #c9d1d9;
+}
+blockquote > p:first-child { margin-top: 0; }
+blockquote > p:last-child { margin-bottom: 0; }
+.callout {
+  margin: 1.15rem 0;
+  padding: 0.85rem 1.05rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--note);
+  background: var(--surface);
+}
+.callout-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.callout-body > p:first-child { margin-top: 0; }
+.callout-body > p:last-child { margin-bottom: 0; }
+.callout-note { border-left-color: var(--note); background: rgba(88, 166, 255, 0.08); }
+.callout-note .callout-title { color: var(--note); }
+.callout-tip { border-left-color: var(--tip); background: rgba(63, 185, 80, 0.08); }
+.callout-tip .callout-title { color: var(--tip); }
+.callout-important { border-left-color: var(--important); background: rgba(171, 125, 248, 0.09); }
+.callout-important .callout-title { color: var(--important); }
+.callout-warning { border-left-color: var(--warning); background: rgba(210, 153, 34, 0.09); }
+.callout-warning .callout-title { color: var(--warning); }
+.callout-caution { border-left-color: var(--caution); background: rgba(248, 81, 73, 0.09); }
+.callout-caution .callout-title { color: var(--caution); }
+.doc-figure {
+  margin: 1.25rem 0;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: center;
+}
+.doc-figure img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.doc-figure figcaption {
+  margin-top: 0.55rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.inline-img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  border-radius: 4px;
 }
 figure.mermaid-diagram {
-  margin: 1rem 0;
+  margin: 1.15rem 0;
   padding: 1rem;
-  /* mermaidの既定テーマは濃い文字色を持つ。ダークテーマでも読めるよう、
-     図の下地だけは常に白へ固定する。 */
-  background: #ffffff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow-x: auto;
   text-align: center;
 }
 figure.mermaid-diagram img { max-width: 100%; height: auto; }
+.doc-details {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.doc-details > summary {
+  padding: 0.7rem 1rem;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--fg);
+  background: var(--surface-elevated);
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.doc-details > summary::-webkit-details-marker { display: none; }
+.doc-details > summary::before {
+  content: "▸";
+  color: var(--accent);
+  transition: transform 0.15s ease;
+}
+.doc-details[open] > summary::before { transform: rotate(90deg); }
+.doc-details > summary:hover { background: var(--surface-hover); }
+.doc-details-body {
+  padding: 0.85rem 1.05rem;
+  border-top: 1px solid var(--border);
+}
+.doc-details-body > *:first-child { margin-top: 0; }
+.doc-details-body > *:last-child { margin-bottom: 0; }
+.doc-tabs {
+  margin: 1.15rem 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.doc-tab-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.45rem 0.6rem 0;
+  background: var(--surface-elevated);
+  border-bottom: 1px solid var(--border);
+}
+.doc-tab-btn {
+  padding: 0.42rem 0.85rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 6px 6px 0 0;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.doc-tab-btn:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.doc-tab-btn.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--surface);
+}
+.doc-tab-panel {
+  padding: 0.9rem 1.05rem;
+}
+.doc-tab-panel[hidden] { display: none; }
+.doc-tab-panel > *:first-child { margin-top: 0; }
+.doc-tab-panel > *:last-child { margin-bottom: 0; }
+.doc-cards {
+  margin: 1.15rem 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
+  gap: 0.85rem;
+}
+.doc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-decoration: none;
+  color: var(--fg);
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+.doc-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-elevated);
+  text-decoration: none;
+  transform: translateY(-1px);
+}
+.doc-card-title {
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--link);
+}
+.doc-card-desc {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
 .table-scroll {
   margin: 1rem 0;
   overflow-x: auto;
@@ -513,25 +996,31 @@ table {
   min-width: 100%;
 }
 th, td {
-  padding: 0.55rem 0.85rem;
+  padding: 0.58rem 0.85rem;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
+  font-size: 0.9rem;
 }
 th:last-child, td:last-child { border-right: 0; }
 tbody tr:last-child td { border-bottom: 0; }
 thead th {
-  background: var(--accent);
-  color: #0d1117;
+  background: var(--surface-elevated);
+  color: var(--fg);
   font-weight: 700;
   white-space: nowrap;
-  border-bottom: 1px solid var(--accent);
-  border-right-color: rgba(13, 17, 23, 0.18);
+  border-bottom: 2px solid var(--accent);
 }
+tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
 tbody tr:hover td { background: var(--surface-hover); }
-.video-guide {
+.video-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
   margin: 1.5rem 0 2rem;
+}
+.video-guide {
   padding: 1rem 1.15rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -549,18 +1038,28 @@ tbody tr:hover td { background: var(--surface-hover); }
 .video-guide-title {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   font-weight: 700;
   font-size: 0.96rem;
   color: var(--fg);
 }
 .video-ep-badge {
-  padding: 0.12rem 0.5rem;
+  padding: 0.12rem 0.52rem;
   border-radius: 999px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   color: var(--accent);
   font-size: 0.74rem;
+  font-weight: 700;
+}
+.video-outdated-badge {
+  padding: 0.12rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(210, 153, 34, 0.15);
+  border: 1px solid rgba(210, 153, 34, 0.5);
+  color: var(--warning);
+  font-size: 0.72rem;
   font-weight: 700;
 }
 .video-role-note {
@@ -598,7 +1097,7 @@ tbody tr:hover td { background: var(--surface-hover); }
 .video-placeholder-status {
   padding: 0.15rem 0.6rem;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   color: var(--muted);
   font-size: 0.74rem;
 }
@@ -620,7 +1119,7 @@ tbody tr:hover td { background: var(--surface-hover); }
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--muted);
 }
 .video-ext-link {
@@ -629,7 +1128,7 @@ tbody tr:hover td { background: var(--surface-hover); }
   gap: 0.3rem;
   padding: 0.25rem 0.65rem;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--link);
   text-decoration: none;
@@ -638,6 +1137,30 @@ tbody tr:hover td { background: var(--surface-hover); }
 .video-ext-link:hover {
   border-color: var(--link);
   text-decoration: none;
+}
+.video-chapters {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+  font-size: 0.78rem;
+}
+.video-chapter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.18rem 0.52rem;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+.video-chapter-time {
+  color: var(--accent);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-weight: 600;
 }
 .doc-pager {
   margin-top: 3rem;
@@ -670,7 +1193,7 @@ tbody tr:hover td { background: var(--surface-hover); }
   position: fixed;
   inset: 0;
   z-index: 500;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-start;
@@ -684,7 +1207,7 @@ tbody tr:hover td { background: var(--surface-hover); }
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-top: 2px solid var(--accent);
   border-radius: 12px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
@@ -710,7 +1233,7 @@ tbody tr:hover td { background: var(--surface-hover); }
 .search-close-btn {
   padding: 0.2rem 0.55rem;
   border-radius: 5px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--muted);
   font-size: 0.75rem;
@@ -777,7 +1300,7 @@ tbody tr:hover td { background: var(--surface-hover); }
   z-index: 600;
   padding: 0.5rem 0.9rem;
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--surface-elevated);
   border: 1px solid var(--accent);
   color: var(--fg);
   font-size: 0.82rem;
@@ -794,21 +1317,43 @@ tbody tr:hover td { background: var(--surface-hover); }
   color: var(--muted);
   font-size: 0.8rem;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1260px) {
   .doc-layout {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 1.75rem 1.25rem 4rem;
+    grid-template-columns: 15.5rem minmax(0, 1fr);
+    gap: 1.75rem;
   }
   .doc-toc { display: none; }
   .doc-toc-mobile { display: block; }
 }
+@media (max-width: 960px) {
+  .sidebar-toggle-btn { display: inline-flex; }
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.5rem 1.15rem 4rem;
+  }
+  .doc-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 17.5rem;
+    max-width: 82vw;
+    max-height: none;
+    z-index: 180;
+    border-radius: 0 12px 12px 0;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.65);
+  }
+  .doc-sidebar.is-open { transform: translateX(0); }
+}
 @media (max-width: 720px) {
-  .site-header-inner { padding: 0.65rem 1rem; }
+  .site-header-inner { padding: 0.6rem 0.95rem; }
   .site-nav { width: 100%; }
-  .doc-layout { padding: 1.35rem 1rem 3.5rem; }
+  .doc-layout { padding: 1.25rem 0.95rem 3.5rem; }
   .doc-pager { grid-template-columns: 1fr; }
   h1 { font-size: 1.65rem; }
-  h2 { font-size: 1.25rem; }
+  h2 { font-size: 1.24rem; }
 }
 """
 
@@ -851,7 +1396,7 @@ DOCS_JS = r"""(function () {
     onDone();
   }
 
-  // 1. Code copy buttons
+  // 1. Code copy, heading anchor copy, and comparison tabs
   document.addEventListener("click", function (event) {
     var btn = event.target.closest(".code-copy-btn");
     if (btn) {
@@ -878,10 +1423,51 @@ DOCS_JS = r"""(function () {
       copyText(base + hash, function () {
         showToast("セクションリンクをコピーしました");
       });
+      return;
+    }
+
+    var tabBtn = event.target.closest(".doc-tab-btn");
+    if (tabBtn) {
+      var tabsRoot = tabBtn.closest(".doc-tabs");
+      if (!tabsRoot) { return; }
+      var targetIdx = tabBtn.getAttribute("data-tab-index");
+      var buttons = tabsRoot.querySelectorAll(".doc-tab-btn");
+      var panels = tabsRoot.querySelectorAll(".doc-tab-panel");
+      for (var i = 0; i < buttons.length; i++) {
+        var active = buttons[i].getAttribute("data-tab-index") === targetIdx;
+        buttons[i].classList.toggle("is-active", active);
+        buttons[i].setAttribute("aria-selected", active ? "true" : "false");
+      }
+      for (var j = 0; j < panels.length; j++) {
+        panels[j].hidden = panels[j].getAttribute("data-tab-index") !== targetIdx;
+      }
+      return;
     }
   });
 
-  // 2. Close header dropdowns on outside click
+  // 2. Mobile left sidebar drawer
+  var sidebar = document.getElementById("doc-sidebar");
+  var sidebarToggle = document.getElementById("sidebar-toggle-btn");
+  var sidebarBackdrop = document.getElementById("sidebar-backdrop");
+
+  function setSidebarOpen(open) {
+    if (!sidebar) { return; }
+    sidebar.classList.toggle("is-open", open);
+    if (sidebarBackdrop) { sidebarBackdrop.classList.toggle("is-open", open); }
+    if (sidebarToggle) { sidebarToggle.setAttribute("aria-expanded", open ? "true" : "false"); }
+  }
+
+  if (sidebarToggle) {
+    sidebarToggle.addEventListener("click", function () {
+      var isOpen = sidebar && sidebar.classList.contains("is-open");
+      setSidebarOpen(!isOpen);
+    });
+  }
+  if (sidebarBackdrop) {
+    sidebarBackdrop.addEventListener("click", function () { setSidebarOpen(false); });
+  }
+
+  // 3. Close header dropdowns on outside click
   document.addEventListener("click", function (event) {
     var openMenus = document.querySelectorAll(".nav-dropdown[open]");
     for (var i = 0; i < openMenus.length; i++) {
@@ -891,7 +1477,7 @@ DOCS_JS = r"""(function () {
     }
   });
 
-  // 3. Offline file:// fallback for embedded YouTube iframes
+  // 4. Offline file:// fallback for embedded YouTube iframes
   if (window.location.protocol === "file:") {
     var frames = document.querySelectorAll(".video-embed-frame[data-youtube-id]");
     for (var f = 0; f < frames.length; f++) {
@@ -911,7 +1497,7 @@ DOCS_JS = r"""(function () {
     }
   }
 
-  // 4. TOC active heading highlight
+  // 5. TOC active heading highlight
   var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".doc-toc a[href^='#']"));
   if (tocLinks.length > 0) {
     var targets = tocLinks.map(function (link) {
@@ -939,7 +1525,7 @@ DOCS_JS = r"""(function () {
     updateActiveToc();
   }
 
-  // 5. Offline full-text search modal (Ctrl+K / Cmd+K / '/')
+  // 6. Offline full-text search modal (Ctrl+K / Cmd+K / '/')
   var modal = document.getElementById("search-modal");
   var input = document.getElementById("search-input");
   var resultsEl = document.getElementById("search-results");
@@ -1005,7 +1591,7 @@ DOCS_JS = r"""(function () {
     if (!query) {
       currentMatches = [];
       resultsEl.innerHTML =
-        '<div class="search-empty">型名・メソッド名・機能ID・エラー名・キーワードを入力してください（例: <code>LoadAsync</code>, <code>NotRegisteredException</code>, <code>Lobby</code>）。</div>';
+        '<div class="search-empty">型名・メソッド名・機能ID・エラー名・キーワードを入力してください（例: <code>LoadAsync</code>, <code>Movimento</code>, <code>NotRegisteredException</code>）。</div>';
       return;
     }
 
@@ -1140,8 +1726,9 @@ DOCS_JS = r"""(function () {
       }
       return;
     }
-    if (event.key === "Escape" && modal && !modal.hidden) {
-      closeSearch();
+    if (event.key === "Escape") {
+      if (modal && !modal.hidden) { closeSearch(); }
+      setSidebarOpen(false);
     }
   });
 })();
@@ -1157,24 +1744,14 @@ class DocumentError(Exception):
 
 
 class DiagramError(DocumentError):
-    """mermaidの図を描画できない、または生成物が足りない。
-
-    `DocumentError`を継承するのは、呼び出し側（`release_round.py`）が
-    ドキュメント生成の失敗を1か所で捕捉できるようにするため。
-    正本の行番号を持たないので、基底の初期化は通さない。
-    """
+    """mermaidの図を描画できない、または生成物が足りない。"""
 
     def __init__(self, message: str) -> None:
         Exception.__init__(self, message)
 
 
 class IndexLinkError(DocumentError):
-    """索引がモジュール文書を漏れなく、決めた順でリンクしていない。
-
-    `DocumentError`を継承するのは、`DiagramError`と同じ理由である。呼び出し側
-    （`release_round.py`）がドキュメント生成の失敗を1か所で捕捉できるようにする。
-    正本の行番号を持たないので、基底の初期化は通さない。
-    """
+    """索引がモジュール文書を漏れなく、決めた順でリンクしていない。"""
 
     def __init__(self, message: str) -> None:
         Exception.__init__(self, message)
@@ -1206,10 +1783,32 @@ def collect_documents() -> list[Document]:
     return documents
 
 
+def _normalize_video_entry(entry: dict[str, object]) -> dict[str, object]:
+    raw_chapters = entry.get("chapters")
+    chapters: list[dict[str, str]] = []
+    if isinstance(raw_chapters, list):
+        for ch in raw_chapters:
+            if isinstance(ch, dict):
+                t = str(ch.get("time", "")).strip()
+                lbl = str(ch.get("label", "")).strip()
+                if t or lbl:
+                    chapters.append({"time": t, "label": lbl})
+    return {
+        "episode": str(entry.get("episode", "")).strip(),
+        "title": str(entry.get("title", "")).strip(),
+        "duration": str(entry.get("duration", "")).strip(),
+        "summary": str(entry.get("summary", "")).strip(),
+        "youtubeId": str(entry.get("youtubeId", "")).strip(),
+        "verifiedVersion": str(entry.get("verifiedVersion", "")).strip(),
+        "outdatedNote": str(entry.get("outdatedNote", "")).strip(),
+        "chapters": chapters,
+    }
+
+
 def load_videos_manifest(
     registry: dict[Path, Document],
-) -> tuple[dict[str, str], dict[Path, dict[str, str]]]:
-    """videos.json を読み込み、ドキュメントごとの動画定義へ解決する。"""
+) -> tuple[dict[str, str], dict[Path, list[dict[str, object]]]]:
+    """videos.json を読み込み、ドキュメントごとの動画定義リストへ解決する。"""
     if not VIDEOS_MANIFEST.exists():
         return {}, {}
 
@@ -1224,8 +1823,8 @@ def load_videos_manifest(
         "docsBaseUrl": str(data.get("docsBaseUrl", "")).strip(),
     }
 
-    by_source: dict[Path, dict[str, str]] = {}
-    for key, entry in (data.get("videos") or {}).items():
+    by_source: dict[Path, list[dict[str, object]]] = {}
+    for key, raw_entry in (data.get("videos") or {}).items():
         target_md = (DOCUMENTATION_ROOT / f"{key}.md").resolve()
         if target_md not in registry:
             raise DocumentError(
@@ -1233,13 +1832,18 @@ def load_videos_manifest(
                 1,
                 f"videos.json のキー '{key}' に対応する文書が見つかりません: {target_md}",
             )
-        by_source[target_md] = {
-            "episode": str(entry.get("episode", "")).strip(),
-            "title": str(entry.get("title", "")).strip(),
-            "duration": str(entry.get("duration", "")).strip(),
-            "summary": str(entry.get("summary", "")).strip(),
-            "youtubeId": str(entry.get("youtubeId", "")).strip(),
-        }
+        if isinstance(raw_entry, list):
+            entries = [_normalize_video_entry(item) for item in raw_entry if isinstance(item, dict)]
+        elif isinstance(raw_entry, dict):
+            entries = [_normalize_video_entry(raw_entry)]
+        else:
+            raise DocumentError(
+                VIDEOS_MANIFEST,
+                1,
+                f"videos.json のキー '{key}' の形式が不正です（オブジェクトまたは配列にしてください）",
+            )
+        if entries:
+            by_source[target_md] = entries
 
     return meta, by_source
 
@@ -1248,6 +1852,8 @@ def plain_heading_text(raw_heading: str) -> str:
     plain = CODE_SPAN_PATTERN.sub(r"\1", raw_heading)
     plain = LINK_PATTERN.sub(r"\1", plain)
     plain = BOLD_PATTERN.sub(r"\1", plain)
+    plain = STRIKE_PATTERN.sub(r"\1", plain)
+    plain = ITALIC_PATTERN.sub(r"\1", plain)
     return plain.strip()
 
 
@@ -1298,9 +1904,12 @@ def index_headings(document: Document) -> None:
 
 
 def strip_markdown_for_search(text: str) -> str:
+    text = IMAGE_PATTERN.sub(r"\1", text)
     text = CODE_SPAN_PATTERN.sub(r"\1", text)
     text = LINK_PATTERN.sub(r"\1", text)
     text = BOLD_PATTERN.sub(r"\1", text)
+    text = STRIKE_PATTERN.sub(r"\1", text)
+    text = ITALIC_PATTERN.sub(r"\1", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -1310,12 +1919,12 @@ class Renderer:
         document: Document,
         registry: dict[Path, Document],
         video_meta: dict[str, str] | None = None,
-        video_entry: dict[str, str] | None = None,
+        video_entries: list[dict[str, object]] | None = None,
     ) -> None:
         self._document = document
         self._registry = registry
         self._video_meta = video_meta or {}
-        self._video_entry = video_entry
+        self._video_entries = video_entries or []
         self._heading_index = 0
         self._video_inserted = False
         self.search_sections: list[dict[str, str]] = []
@@ -1350,12 +1959,21 @@ class Renderer:
             placeholders.append(fragment)
             return f"\x00{len(placeholders) - 1}\x00"
 
+        def replace_image(match: re.Match[str]) -> str:
+            alt = match.group(1).strip()
+            src = self.rewrite_image(match.group(2).strip(), line)
+            return store(
+                f'<img class="inline-img" src="{html.escape(src, quote=True)}" '
+                f'alt="{html.escape(alt, quote=True)}" loading="lazy" />'
+            )
+
         def replace_link(match: re.Match[str]) -> str:
             href = self.rewrite_link(match.group(2).strip(), line)
             label = self.render_inline(match.group(1), line)
             return store(f'<a href="{html.escape(href, quote=True)}">{label}</a>')
 
-        rendered = LINK_PATTERN.sub(replace_link, text)
+        rendered = IMAGE_PATTERN.sub(replace_image, text)
+        rendered = LINK_PATTERN.sub(replace_link, rendered)
         rendered = CODE_SPAN_PATTERN.sub(
             lambda match: store(f"<code>{html.escape(match.group(1))}</code>"), rendered
         )
@@ -1364,6 +1982,8 @@ class Renderer:
         rendered = BOLD_PATTERN.sub(r"<strong>\1</strong>", rendered)
         if "**" in rendered:
             raise DocumentError(self._document.source, line, "閉じていない`**`があります")
+        rendered = STRIKE_PATTERN.sub(r"<del>\1</del>", rendered)
+        rendered = ITALIC_PATTERN.sub(r"<em>\1</em>", rendered)
 
         return PLACEHOLDER_PATTERN.sub(
             lambda match: placeholders[int(match.group(1))], rendered
@@ -1376,8 +1996,29 @@ class Renderer:
                     self._document.source,
                     line,
                     f"未対応の記法です（{label}）。対応記法は scripts/build_module_docs.py の"
-                    " UNSUPPORTED_PATTERNS とREADMEを参照してください",
+                    " UNSUPPORTED_PATTERNS とDocumentationGuidelines.mdを参照してください",
                 )
+
+    def rewrite_image(self, target: str, line: int) -> str:
+        if target.startswith(("http://", "https://")):
+            return target
+
+        resolved = (self._document.source.parent / urllib.parse.unquote(target)).resolve()
+        if not resolved.exists() or not resolved.is_file():
+            raise DocumentError(
+                self._document.source, line, f"画像ファイルが存在しません: {target}"
+            )
+
+        images_src = IMAGES_SOURCE_ROOT.resolve()
+        try:
+            rel_to_images = resolved.relative_to(images_src)
+        except ValueError:
+            # Documentation~/Images/ 外の画像は出力位置からの相対パスで参照
+            return self.relative_to_output(resolved)
+
+        dest = (IMAGES_OUTPUT_ROOT / rel_to_images).resolve()
+        REQUIRED_IMAGES[resolved] = dest
+        return self.relative_to_output(dest)
 
     def rewrite_link(self, target: str, line: int) -> str:
         if target.startswith(("http://", "https://", "mailto:")):
@@ -1403,10 +2044,8 @@ class Renderer:
             return f"{relative}#{fragment}" if fragment else relative
 
         if resolved == MODULES_ROOT.resolve():
-            # モジュール文書のディレクトリを指すリンクは、生成物側では索引へ寄せる。
             return self.relative_to_output(INDEX_OUTPUT.resolve())
 
-        # 変換対象外（LICENSE.txt、Samples/Runtime など）は出力位置からの相対パスへ直す。
         return self.relative_to_output(resolved)
 
     def assert_anchor(
@@ -1425,8 +2064,8 @@ class Renderer:
     def render_document(self) -> str:
         lines = iterate_content_lines(self._document.source.read_text(encoding="utf-8"))
         body = self.render_blocks(lines, top_level=True)
-        if self._video_entry and not self._video_inserted:
-            body += "\n" + self.render_video_guide(self._video_entry)
+        if self._video_entries and not self._video_inserted:
+            body += "\n" + self.render_video_guides(self._video_entries)
             self._video_inserted = True
         return self.wrap(body)
 
@@ -1446,11 +2085,24 @@ class Renderer:
                 index = self.render_code_block(lines, index, fence.group(1), parts)
                 continue
 
+            details_open = DETAILS_OPEN_PATTERN.match(raw.strip())
+            if details_open:
+                index = self.render_details_block(lines, index, details_open.group(1) or "詳細を表示", parts)
+                continue
+
+            if TABS_OPEN_PATTERN.match(raw.strip()):
+                index = self.render_tabs_block(lines, index, parts)
+                continue
+
+            if CARDS_OPEN_PATTERN.match(raw.strip()):
+                index = self.render_cards_block(lines, index, parts)
+                continue
+
             heading = HEADING_PATTERN.match(raw)
             if heading:
                 level = len(heading.group(1))
-                if top_level and level == 2 and self._video_entry and not self._video_inserted:
-                    parts.append(self.render_video_guide(self._video_entry))
+                if top_level and level == 2 and self._video_entries and not self._video_inserted:
+                    parts.append(self.render_video_guides(self._video_entries))
                     self._video_inserted = True
                 slug = self.next_slug()
                 content = self.render_inline(heading.group(2), line_number)
@@ -1473,6 +2125,24 @@ class Renderer:
                 index += 1
                 continue
 
+            if BLOCKQUOTE_PATTERN.match(raw):
+                index = self.render_blockquote(lines, index, parts)
+                continue
+
+            standalone_img = STANDALONE_IMAGE_PATTERN.match(raw.strip())
+            if standalone_img:
+                alt = standalone_img.group(1).strip()
+                src = self.rewrite_image(standalone_img.group(2).strip(), line_number)
+                caption = f"<figcaption>{html.escape(alt)}</figcaption>" if alt else ""
+                parts.append(
+                    f'<figure class="doc-figure"><img src="{html.escape(src, quote=True)}" '
+                    f'alt="{html.escape(alt, quote=True)}" loading="lazy" />{caption}</figure>'
+                )
+                if alt:
+                    self.append_search_text(alt)
+                index += 1
+                continue
+
             if raw.strip().startswith("|"):
                 index = self.render_table(lines, index, parts)
                 continue
@@ -1484,6 +2154,183 @@ class Renderer:
             index = self.render_paragraph(lines, index, parts)
 
         return "\n".join(parts)
+
+    def render_blockquote(
+        self, lines: list[tuple[int, str]], index: int, parts: list[str]
+    ) -> int:
+        collected: list[tuple[int, str]] = []
+        while index < len(lines):
+            match = BLOCKQUOTE_PATTERN.match(lines[index][1])
+            if not match:
+                break
+            collected.append((lines[index][0], match.group(1)))
+            index += 1
+
+        if not collected:
+            return index
+
+        first_line_no, first_text = collected[0]
+        callout_match = CALLOUT_HEAD_PATTERN.match(first_text.strip())
+        if callout_match:
+            kind_key = callout_match.group(1).lower()
+            label_default, css_cls = CALLOUT_LABELS[kind_key]
+            custom_title = callout_match.group(2).strip()
+            title_html = self.render_inline(custom_title, first_line_no) if custom_title else label_default
+            body_lines = collected[1:]
+            body_html = self.render_blocks(body_lines, top_level=False) if body_lines else ""
+            parts.append(
+                f'<aside class="callout {css_cls}">'
+                f'<div class="callout-title">{title_html}</div>'
+                f'<div class="callout-body">{body_html}</div>'
+                "</aside>"
+            )
+            return index
+
+        inner_html = self.render_blocks(collected, top_level=False)
+        parts.append(f"<blockquote>{inner_html}</blockquote>")
+        return index
+
+    def _collect_container_lines(
+        self, lines: list[tuple[int, str]], start_index: int, kind_label: str
+    ) -> tuple[list[tuple[int, str]], int]:
+        start_line = lines[start_index][0]
+        index = start_index + 1
+        collected: list[tuple[int, str]] = []
+        depth = 1
+        inside_fence = False
+
+        while index < len(lines):
+            raw = lines[index][1]
+            if FENCE_PATTERN.match(raw):
+                inside_fence = not inside_fence
+                collected.append(lines[index])
+                index += 1
+                continue
+            if not inside_fence:
+                stripped = raw.strip()
+                if (
+                    DETAILS_OPEN_PATTERN.match(stripped)
+                    or TABS_OPEN_PATTERN.match(stripped)
+                    or CARDS_OPEN_PATTERN.match(stripped)
+                ):
+                    depth += 1
+                elif CONTAINER_CLOSE_PATTERN.match(stripped):
+                    depth -= 1
+                    if depth == 0:
+                        return collected, index + 1
+            collected.append(lines[index])
+            index += 1
+
+        raise DocumentError(
+            self._document.source, start_line, f"`:::{kind_label}` コンテナが `:::` で閉じていません"
+        )
+
+    def render_details_block(
+        self, lines: list[tuple[int, str]], index: int, title: str, parts: list[str]
+    ) -> int:
+        start_line = lines[index][0]
+        inner_lines, next_index = self._collect_container_lines(lines, index, "details")
+        summary_html = self.render_inline(title.strip(), start_line)
+        body_html = self.render_blocks(inner_lines, top_level=False)
+        parts.append(
+            '<details class="doc-details">'
+            f"<summary>{summary_html}</summary>"
+            f'<div class="doc-details-body">{body_html}</div>'
+            "</details>"
+        )
+        return next_index
+
+    def render_tabs_block(
+        self, lines: list[tuple[int, str]], index: int, parts: list[str]
+    ) -> int:
+        start_line = lines[index][0]
+        inner_lines, next_index = self._collect_container_lines(lines, index, "tabs")
+
+        tabs: list[tuple[int, str, list[tuple[int, str]]]] = []
+        current_label: str | None = None
+        current_line = start_line
+        current_body: list[tuple[int, str]] = []
+        inside_fence = False
+
+        for line_no, raw in inner_lines:
+            if FENCE_PATTERN.match(raw):
+                inside_fence = not inside_fence
+                if current_label is not None:
+                    current_body.append((line_no, raw))
+                continue
+            if not inside_fence:
+                tab_match = TAB_OPEN_PATTERN.match(raw.strip())
+                if tab_match:
+                    if current_label is not None:
+                        tabs.append((current_line, current_label, current_body))
+                    current_label = tab_match.group(1).strip()
+                    current_line = line_no
+                    current_body = []
+                    continue
+            if current_label is not None:
+                current_body.append((line_no, raw))
+
+        if current_label is not None:
+            tabs.append((current_line, current_label, current_body))
+
+        if not tabs:
+            raise DocumentError(
+                self._document.source, start_line, "`:::tabs` の中に `:::tab <ラベル>` がありません"
+            )
+
+        btn_parts: list[str] = []
+        panel_parts: list[str] = []
+        for idx, (lbl_line, label, body_lines) in enumerate(tabs):
+            active_cls = " is-active" if idx == 0 else ""
+            selected = "true" if idx == 0 else "false"
+            hidden_attr = "" if idx == 0 else " hidden"
+            btn_parts.append(
+                f'<button type="button" class="doc-tab-btn{active_cls}" '
+                f'role="tab" aria-selected="{selected}" data-tab-index="{idx}">'
+                f"{self.render_inline(label, lbl_line)}</button>"
+            )
+            panel_html = self.render_blocks(body_lines, top_level=False)
+            panel_parts.append(
+                f'<div class="doc-tab-panel" role="tabpanel" data-tab-index="{idx}"{hidden_attr}>'
+                f"{panel_html}</div>"
+            )
+
+        parts.append(
+            '<div class="doc-tabs">'
+            f'<div class="doc-tab-list" role="tablist">{"".join(btn_parts)}</div>'
+            f'{"".join(panel_parts)}'
+            "</div>"
+        )
+        return next_index
+
+    def render_cards_block(
+        self, lines: list[tuple[int, str]], index: int, parts: list[str]
+    ) -> int:
+        inner_lines, next_index = self._collect_container_lines(lines, index, "cards")
+        cards_html: list[str] = []
+        for line_no, raw in inner_lines:
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            bullet = BULLET_PATTERN.match(raw)
+            content = bullet.group(2).strip() if bullet else stripped
+            link_match = LINK_PATTERN.search(content)
+            if link_match:
+                href = self.rewrite_link(link_match.group(2).strip(), line_no)
+                title = link_match.group(1).strip()
+                rest = (content[: link_match.start()] + content[link_match.end() :]).strip()
+                rest = re.sub(r"^[\s—–\-:：]+", "", rest)
+                desc_html = f'<span class="doc-card-desc">{self.render_inline(rest, line_no)}</span>' if rest else ""
+                cards_html.append(
+                    f'<a class="doc-card" href="{html.escape(href, quote=True)}">'
+                    f'<span class="doc-card-title">{self.render_inline(title, line_no)}</span>'
+                    f"{desc_html}</a>"
+                )
+                self.append_search_text(f"{title} {strip_markdown_for_search(rest)}")
+            else:
+                cards_html.append(f'<div class="doc-card">{self.render_inline(content, line_no)}</div>')
+        parts.append(f'<div class="doc-cards">{"".join(cards_html)}</div>')
+        return next_index
 
     def render_code_block(
         self, lines: list[tuple[int, str]], index: int, language: str, parts: list[str]
@@ -1511,7 +2358,7 @@ class Renderer:
         self.append_search_text(re.sub(r"\s+", " ", raw_code))
         code_class = f' class="language-{html.escape(language, quote=True)}"' if language else ""
         lang_label = html.escape(language or "text")
-        body = html.escape(raw_code)
+        body = highlight_code(raw_code, language)
         parts.append(
             '<div class="code-block">'
             f'<div class="code-block-header"><span class="code-lang">{lang_label}</span>'
@@ -1523,16 +2370,12 @@ class Renderer:
         return index
 
     def mermaid_figure(self, source: str) -> str:
-        """mermaidブロックを、生成済みSVGへの参照へ置き換える。
-
-        SVGはHTMLへ埋め込まず`<img>`で参照する。mermaid-cliの出力はどれも`#my-svg`へ
-        CSSを紐づけるため、1ページへ複数を展開するとid衝突でスタイルが混ざる。
-
-        ファイル名はソースのダイジェストにする。同じ図を作り直しても内容が同じなら
-        差分が出ず、図を書き換えたときだけ再生成が要る。
-        """
+        """mermaidブロックを、ダークテーマ生成済みSVGへの参照へ置き換える。"""
         normalized = source.strip() + "\n"
-        digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+        theme_salt = ""
+        if MERMAID_CONFIG_PATH.exists():
+            theme_salt = MERMAID_CONFIG_PATH.read_text(encoding="utf-8")
+        digest = hashlib.sha256((normalized + "\n" + theme_salt).encode("utf-8")).hexdigest()[:16]
         REQUIRED_DIAGRAMS[digest] = normalized
 
         href = self.relative_to_output((DIAGRAMS_ROOT / f"{digest}.svg").resolve())
@@ -1597,9 +2440,7 @@ class Renderer:
 
         while index < len(lines):
             raw = lines[index][1]
-
             if not raw.strip():
-                # 次の非空行が同じリストの続きでなければ、そこでリストを閉じる。
                 lookahead = index + 1
                 while lookahead < len(lines) and not lines[lookahead][1].strip():
                     lookahead += 1
@@ -1677,15 +2518,25 @@ class Renderer:
 
         while index < len(lines):
             raw = lines[index][1]
-            if not raw.strip():
+            stripped = raw.strip()
+            if not stripped:
                 break
             if FENCE_PATTERN.match(raw) or HEADING_PATTERN.match(raw):
                 break
-            if raw.strip().startswith("|") or RULE_PATTERN.match(raw.strip()):
+            if stripped.startswith("|") or RULE_PATTERN.match(stripped):
                 break
             if BULLET_PATTERN.match(raw) or ORDERED_PATTERN.match(raw):
                 break
-            collected.append(raw.strip())
+            if BLOCKQUOTE_PATTERN.match(raw) or STANDALONE_IMAGE_PATTERN.match(stripped):
+                break
+            if (
+                DETAILS_OPEN_PATTERN.match(stripped)
+                or TABS_OPEN_PATTERN.match(stripped)
+                or CARDS_OPEN_PATTERN.match(stripped)
+                or CONTAINER_CLOSE_PATTERN.match(stripped)
+            ):
+                break
+            collected.append(stripped)
             index += 1
 
         text = " ".join(collected) if len(collected) > 1 else collected[0]
@@ -1695,24 +2546,36 @@ class Renderer:
 
     # -------------------------------------------------------------------- page widgets
 
-    def render_video_guide(self, entry: dict[str, str]) -> str:
-        episode = entry.get("episode", "")
-        title = entry.get("title", "")
-        duration = entry.get("duration", "")
-        summary = entry.get("summary", "")
-        youtube_id = entry.get("youtubeId", "")
+    def render_video_guides(self, entries: list[dict[str, object]]) -> str:
+        cards = [self.render_video_guide(entry) for entry in entries]
+        return f'<div class="video-guide-list">{"".join(cards)}</div>'
+
+    def render_video_guide(self, entry: dict[str, object]) -> str:
+        episode = str(entry.get("episode", ""))
+        title = str(entry.get("title", ""))
+        duration = str(entry.get("duration", ""))
+        summary = str(entry.get("summary", ""))
+        youtube_id = str(entry.get("youtubeId", ""))
+        outdated_note = str(entry.get("outdatedNote", ""))
+        chapters = entry.get("chapters") or []
         channel_url = self._video_meta.get("channelUrl", "")
         playlist_url = self._video_meta.get("playlistUrl", "")
 
         ep_badge = f'<span class="video-ep-badge">{html.escape(episode)}</span>' if episode else ""
+        outdated_badge = (
+            f'<span class="video-outdated-badge">{html.escape(outdated_note)}</span>'
+            if outdated_note
+            else ""
+        )
         dur_text = f"（{html.escape(duration)}）" if duration else ""
+        heading_label = title or "解説動画"
 
         if youtube_id:
             watch_url = f"https://www.youtube.com/watch?v={urllib.parse.quote(youtube_id)}"
             embed_url = f"https://www.youtube-nocookie.com/embed/{urllib.parse.quote(youtube_id)}?rel=0"
             frame_inner = (
                 f'<iframe src="{html.escape(embed_url, quote=True)}" '
-                f'title="{html.escape(title or "解説動画", quote=True)}" '
+                f'title="{html.escape(heading_label, quote=True)}" '
                 'loading="lazy" '
                 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" '
                 'allowfullscreen></iframe>'
@@ -1720,7 +2583,7 @@ class Renderer:
             frame_attrs = (
                 f' data-youtube-id="{html.escape(youtube_id, quote=True)}"'
                 f' data-youtube-url="{html.escape(watch_url, quote=True)}"'
-                f' data-video-title="{html.escape(title, quote=True)}"'
+                f' data-video-title="{html.escape(heading_label, quote=True)}"'
                 f' data-video-episode="{html.escape(episode, quote=True)}"'
             )
             action_link = (
@@ -1746,19 +2609,84 @@ class Renderer:
             else:
                 action_link = "<span>YouTube 公開後に自動埋め込み</span>"
 
+        chapters_html = ""
+        if isinstance(chapters, list) and chapters:
+            chips = "".join(
+                '<span class="video-chapter-chip">'
+                f'<span class="video-chapter-time">{html.escape(str(ch.get("time", "")))}</span>'
+                f'<span>{html.escape(str(ch.get("label", "")))}</span>'
+                "</span>"
+                for ch in chapters
+                if isinstance(ch, dict)
+            )
+            if chips:
+                chapters_html = f'<div class="video-chapters" aria-label="動画チャプター">{chips}</div>'
+
         return (
             '<section class="video-guide" aria-label="解説動画ガイド">'
             '<div class="video-guide-header">'
-            f'<div class="video-guide-title">{ep_badge}<span>動画で全体像を掴む{dur_text}</span></div>'
-            '<span class="video-role-note">動画＝2〜3分の全体像 ／ このページ＝API仕様・実践レシピ・逆引き正本</span>'
+            f'<div class="video-guide-title">{ep_badge}<span>{html.escape(heading_label)}{dur_text}</span>{outdated_badge}</div>'
+            '<span class="video-role-note">動画＝実機デモ＆全体像 ／ このページ＝手順・レシピ・API正本</span>'
             "</div>"
             f'<div class="video-embed-frame"{frame_attrs}>{frame_inner}</div>'
             '<div class="video-guide-actions">'
             f'<span>{html.escape(summary)}</span>'
             f"{action_link}"
             "</div>"
+            f"{chapters_html}"
             "</section>"
         )
+
+    def render_sidebar(self) -> str:
+        """左サイドバーの全ページナビゲーションを生成する。"""
+        placed: set[Path] = set()
+        group_blocks: list[str] = []
+
+        def resolve_key(rel_key: str) -> Path:
+            if rel_key in ("README.md", "CHANGELOG.md"):
+                return (PACKAGE_ROOT / rel_key).resolve()
+            return (DOCUMENTATION_ROOT / rel_key).resolve()
+
+        for group_title, entries in SIDEBAR_GROUPS:
+            items: list[str] = []
+            for rel_key, label in entries:
+                src = resolve_key(rel_key)
+                if src not in self._registry:
+                    continue
+                placed.add(src)
+                doc = self._registry[src]
+                href = html.escape(self.relative_to_output(doc.output), quote=True)
+                is_current = self._document.output == doc.output
+                cls = "sidebar-link is-active" if is_current else "sidebar-link"
+                aria = ' aria-current="page"' if is_current else ""
+                items.append(f'<li><a class="{cls}" href="{href}"{aria}>{html.escape(label)}</a></li>')
+            if items:
+                group_blocks.append(
+                    '<div class="sidebar-group">'
+                    f'<p class="sidebar-group-title">{html.escape(group_title)}</p>'
+                    f'<ul class="sidebar-list">{"".join(items)}</ul>'
+                    "</div>"
+                )
+
+        # 未分類の文書があれば「その他」として自動で載せる
+        others: list[str] = []
+        for src, doc in sorted(self._registry.items(), key=lambda kv: kv[1].title):
+            if src in placed:
+                continue
+            href = html.escape(self.relative_to_output(doc.output), quote=True)
+            is_current = self._document.output == doc.output
+            cls = "sidebar-link is-active" if is_current else "sidebar-link"
+            aria = ' aria-current="page"' if is_current else ""
+            others.append(f'<li><a class="{cls}" href="{href}"{aria}>{html.escape(doc.title)}</a></li>')
+        if others:
+            group_blocks.append(
+                '<div class="sidebar-group">'
+                '<p class="sidebar-group-title">その他</p>'
+                f'<ul class="sidebar-list">{"".join(others)}</ul>'
+                "</div>"
+            )
+
+        return f'<aside class="doc-sidebar" id="doc-sidebar" aria-label="ドキュメント一覧">{"".join(group_blocks)}</aside>'
 
     def render_toc_items(self) -> list[str]:
         items: list[str] = []
@@ -1831,7 +2759,10 @@ class Renderer:
         return slug
 
     def nav_link(self, source: Path, label: str) -> str:
-        target = self._registry[source.resolve()]
+        resolved = source.resolve()
+        if resolved not in self._registry:
+            return ""
+        target = self._registry[resolved]
         href = html.escape(self.relative_to_output(target.output), quote=True)
         is_current = self._document.output == target.output
         classes = "site-nav-link is-active" if is_current else "site-nav-link"
@@ -1860,10 +2791,10 @@ class Renderer:
         index_href = html.escape(self.relative_to_output(INDEX_OUTPUT.resolve()), quote=True)
         nav_items = [
             self.nav_link(INDEX_SOURCE, "Top"),
+            self.nav_link(DOCUMENTATION_ROOT / "QuickStart.md", "Quick Start"),
+            self.nav_link(DOCUMENTATION_ROOT / "SamplesGuide.md", "Sample"),
             self.render_modules_dropdown(),
             self.nav_link(DOCUMENTATION_ROOT / "EditorTools.md", "Editor Tools"),
-            self.nav_link(DOCUMENTATION_ROOT / "Architecture.md", "Architecture"),
-            self.nav_link(DOCUMENTATION_ROOT / "Migration7.md", "Migration"),
             self.nav_link(PACKAGE_ROOT / "CHANGELOG.md", "Changelog"),
             (
                 f'<a class="site-nav-link" href="{html.escape(REPOSITORY_URL, quote=True)}" '
@@ -1875,12 +2806,17 @@ class Renderer:
                 '<span>検索</span><kbd>Ctrl K</kbd></button>'
             ),
         ]
+        nav_html = "".join(item for item in nav_items if item)
         return (
             '<header class="site-header">'
             '<div class="site-header-inner">'
+            '<div class="site-header-left">'
+            '<button type="button" class="sidebar-toggle-btn" id="sidebar-toggle-btn" '
+            'aria-label="メニューを開く" aria-expanded="false">☰</button>'
             f'<a class="site-brand" href="{index_href}">Symphony Framework '
             '<span class="brand-badge">Docs</span></a>'
-            f'<nav class="site-nav" aria-label="Main navigation">{"".join(nav_items)}</nav>'
+            "</div>"
+            f'<nav class="site-nav" aria-label="Main navigation">{nav_html}</nav>'
             "</div>"
             "</header>"
         )
@@ -1906,6 +2842,7 @@ class Renderer:
             source_relative=source_relative,
             root_prefix=root_prefix,
             header=self.render_header(),
+            sidebar=self.render_sidebar(),
             breadcrumb=self.render_breadcrumb(),
             mobile_toc=self.render_mobile_toc(),
             desktop_toc=self.render_desktop_toc(),
@@ -1919,6 +2856,7 @@ def render_page(
     source_relative: str,
     root_prefix: str,
     header: str,
+    sidebar: str,
     breadcrumb: str,
     mobile_toc: str,
     desktop_toc: str,
@@ -1943,7 +2881,9 @@ def render_page(
 </head>
 <body data-root-prefix="{html.escape(root_prefix, quote=True)}">
 {header}
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 <div class="doc-layout">
+{sidebar}
 <main class="doc-main">
 {breadcrumb_block}{mobile_toc_block}{body}{prev_next_block}
 <p class="source-note">この文書は <code>{html.escape(source_relative)}</code> から生成しています。編集は正本のMarkdownへ行ってください。</p>
@@ -1971,11 +2911,14 @@ def classify_document_category(document: Document) -> str:
         return "Module"
     if document.source.stem in ("AgentUsage", "AgentVerification"):
         return "AI Agent"
+    if document.source.stem in ("QuickStart", "SamplesGuide"):
+        return "Tutorial"
     return "Guide"
 
 
 def build() -> dict[Path, str]:
     REQUIRED_DIAGRAMS.clear()
+    REQUIRED_IMAGES.clear()
     documents = collect_documents()
     for document in documents:
         index_headings(document)
@@ -1990,7 +2933,7 @@ def build() -> dict[Path, str]:
             document,
             registry,
             video_meta=video_meta,
-            video_entry=videos_by_source.get(document.source),
+            video_entries=videos_by_source.get(document.source),
         )
         rendered[document.output] = renderer.render_document()
         rel_html = os.path.relpath(document.output, HTML_ROOT.resolve()).replace("\\", "/")
@@ -2003,8 +2946,6 @@ def build() -> dict[Path, str]:
             }
         )
 
-    # **索引の欠落はここで止める。** 生成自体はリンクが漏れていても成功するため、
-    # 検査を後段へ回すと「作ったのに読まれない文書」が黙って増える。
     problems = check_module_links()
     if problems:
         raise IndexLinkError("\n".join(problems))
@@ -2018,6 +2959,32 @@ def build() -> dict[Path, str]:
     return rendered
 
 
+def sync_images() -> int:
+    """参照された画像を Documentation~/Images/ から Html/Images/ へ同期コピーする。"""
+    copied = 0
+    for src, dest in REQUIRED_IMAGES.items():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists() or dest.read_bytes() != src.read_bytes():
+            shutil.copy2(src, dest)
+            copied += 1
+
+    for stale in find_stale_images():
+        stale.unlink()
+
+    return copied
+
+
+def find_stale_images() -> list[Path]:
+    if not IMAGES_OUTPUT_ROOT.exists():
+        return []
+    expected = set(REQUIRED_IMAGES.values())
+    return sorted(
+        path.resolve()
+        for path in IMAGES_OUTPUT_ROOT.rglob("*")
+        if path.is_file() and path.resolve() not in expected
+    )
+
+
 def write(rendered: dict[Path, str]) -> int:
     for path, text in rendered.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -2026,9 +2993,12 @@ def write(rendered: dict[Path, str]) -> int:
     for stale in find_stale_outputs(rendered):
         stale.unlink()
 
+    copied_images = sync_images()
     generated = sync_diagrams()
 
     print(f"Generated {len(rendered)} output files under {HTML_ROOT.relative_to(WORKSPACE_ROOT)}")
+    if copied_images:
+        print(f"Synced {copied_images} image files under {IMAGES_OUTPUT_ROOT.relative_to(WORKSPACE_ROOT)}")
     if generated:
         print(f"Rendered {generated} mermaid diagrams under {DIAGRAMS_ROOT.relative_to(WORKSPACE_ROOT)}")
     return 0
@@ -2080,12 +3050,7 @@ def sync_diagrams() -> int:
 
 
 def render_diagram(digest: str, source: str) -> None:
-    """mermaid-cliを1回呼び、1つのSVGを書き出す。
-
-    Nodeが無い環境でも、SVGが揃っていればここへ来ない。**図を書き換えた人だけが
-    Nodeを要求される**形にしてあるのは、ドキュメントの再生成そのものを
-    Nodeへ依存させないためである。
-    """
+    """mermaid-cliを1回呼び、ダークテーマSVGを書き出す。"""
     npx = shutil.which("npx")
     if npx is None:
         raise DiagramError(
@@ -2100,9 +3065,17 @@ def render_diagram(digest: str, source: str) -> None:
         mmd = Path(directory) / f"{digest}.mmd"
         mmd.write_text(source, encoding="utf-8", newline="\n")
 
+        cmd = [
+            npx, "-y", MERMAID_CLI_PACKAGE,
+            "--input", str(mmd),
+            "--output", str(output),
+            "--backgroundColor", "transparent",
+        ]
+        if MERMAID_CONFIG_PATH.exists():
+            cmd += ["--configFile", str(MERMAID_CONFIG_PATH)]
+
         completed = subprocess.run(
-            [npx, "-y", MERMAID_CLI_PACKAGE,
-             "--input", str(mmd), "--output", str(output), "--backgroundColor", "transparent"],
+            cmd,
             capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
 
@@ -2114,12 +3087,7 @@ def render_diagram(digest: str, source: str) -> None:
 
 
 def apply_intrinsic_size(path: Path) -> None:
-    """SVGのルート要素へ、viewBoxから求めた実寸を書き込む。
-
-    mermaid-cliは`width="100%"`だけを付けて出力する。これを`<img>`で読むと固有幅が
-    決まらず、ブラウザ既定の300pxまで縮む。幅と高さを持たせたうえで、ページ側のCSSの
-    `max-width: 100%` で縮小させる。
-    """
+    """SVGのルート要素へ、viewBoxから求めた実寸を書き込む。"""
     text = path.read_text(encoding="utf-8")
 
     root = SVG_ROOT_PATTERN.search(text)
@@ -2127,11 +3095,14 @@ def apply_intrinsic_size(path: Path) -> None:
         raise DiagramError(f"SVGのルート要素が見つかりません: {path.name}")
 
     viewbox = SVG_VIEWBOX_PATTERN.search(root.group(0))
-    if viewbox is None or 'width="100%"' not in root.group(0):
+    if viewbox is None:
         raise DiagramError(
-            f"SVGのルート要素が想定した形ではありません: {path.name}"
+            f"SVGのviewBoxが見つかりません: {path.name}"
             "\n  mermaid-cliの出力形式が変わった可能性があります。"
         )
+
+    if 'width="100%"' not in root.group(0):
+        return
 
     _, _, width, height = viewbox.group(1).split()
     replaced = root.group(0).replace(
@@ -2143,18 +3114,7 @@ def apply_intrinsic_size(path: Path) -> None:
 
 
 def check_module_links() -> list[str]:
-    """索引がモジュール文書を漏れなくリンクしているかを確認する。
-
-    **`Modules/` へ文書を足しても、索引へ書き忘れれば誰も辿り着けない。**
-    生成HTMLはファイル単位で作るためリンクが無くてもページ自体は出来てしまい、
-    「作ったのに読まれない文書」が黙って増える。実際に Scene Block の文書が
-    索引から抜けたまま残っていた（この検査を足した Round で判明した）。
-
-    `index.md` は初出順まで見る。**`MODULE_ORDER` の順序は `AGENTS.md` の
-    導線に合わせたものであり、崩れても目視では気づけない。** そのため
-    `index.md` で各モジュール文書が最初に現れる順序（できること表・機能ごとの使い方表・
-    Editor支援表の並び）を `MODULE_ORDER` と一致させる。
-    """
+    """索引がモジュール文書を漏れなくリンクしているかを確認する。"""
     problems: list[str] = []
     expected = list(MODULE_ORDER)
     available = sorted(path.stem for path in MODULES_ROOT.glob("*.md"))
@@ -2211,6 +3171,16 @@ def check() -> list[str]:
             f"正本の無い生成物が残っています: {stale.relative_to(WORKSPACE_ROOT).as_posix()}"
         )
 
+    for src, dest in REQUIRED_IMAGES.items():
+        relative = dest.relative_to(WORKSPACE_ROOT).as_posix()
+        if not dest.exists() or dest.read_bytes() != src.read_bytes():
+            problems.append(f"画像アセットが同期されていません: {relative}")
+
+    for stale_img in find_stale_images():
+        problems.append(
+            f"参照されていない画像が残っています: {stale_img.relative_to(WORKSPACE_ROOT).as_posix()}"
+        )
+
     for digest in find_missing_diagrams():
         relative = (DIAGRAMS_ROOT / f"{digest}.svg").relative_to(WORKSPACE_ROOT).as_posix()
         problems.append(f"mermaidの図の生成物がありません: {relative}")
@@ -2223,8 +3193,79 @@ def check() -> list[str]:
     return problems
 
 
+def _parse_major_minor(version: str) -> tuple[int, int] | None:
+    match = re.match(r"^(\d+)\.(\d+)", version.strip())
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def collect_warnings() -> list[str]:
+    """--check 向けの非致命的品質・鮮度警告（画像サイズ 1MB 超・孤立画像・videos.json verifiedVersion）を集める。"""
+    warnings: list[str] = []
+    max_image_bytes = 1_048_576  # 1MB
+
+    # 1. 画像サイズ監視 & 未使用（孤立）画像監視
+    checked_src: set[Path] = set()
+    for src in sorted(REQUIRED_IMAGES):
+        checked_src.add(src.resolve())
+        size = src.stat().st_size
+        if size > max_image_bytes:
+            rel = src.relative_to(WORKSPACE_ROOT).as_posix()
+            warnings.append(f"画像ファイルが 1MB を超えています ({size / 1_048_576:.2f}MB): {rel}")
+
+    if IMAGES_SOURCE_ROOT.exists():
+        for path in sorted(IMAGES_SOURCE_ROOT.rglob("*")):
+            if not path.is_file():
+                continue
+            resolved = path.resolve()
+            rel = path.relative_to(WORKSPACE_ROOT).as_posix()
+            if resolved not in checked_src:
+                warnings.append(f"Documentation~/Images/ 配下に参照されていない画像があります: {rel}")
+                size = path.stat().st_size
+                if size > max_image_bytes:
+                    warnings.append(f"画像ファイルが 1MB を超えています ({size / 1_048_576:.2f}MB): {rel}")
+
+    # 2. videos.json verifiedVersion 鮮度監視
+    pkg_json = PACKAGE_ROOT / "package.json"
+    if pkg_json.exists() and VIDEOS_MANIFEST.exists():
+        try:
+            pkg_ver = str(json.loads(pkg_json.read_text(encoding="utf-8")).get("version", ""))
+            pkg_mm = _parse_major_minor(pkg_ver)
+            videos_data = json.loads(VIDEOS_MANIFEST.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pkg_mm = None
+            videos_data = {}
+
+        if pkg_mm is not None:
+            for key, raw_entry in (videos_data.get("videos") or {}).items():
+                items = raw_entry if isinstance(raw_entry, list) else ([raw_entry] if isinstance(raw_entry, dict) else [])
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    ep = str(item.get("episode", "")).strip()
+                    ver = str(item.get("verifiedVersion", "")).strip()
+                    note = str(item.get("outdatedNote", "")).strip()
+                    label = f"{key} ({ep})" if ep else key
+                    if not ver:
+                        warnings.append(f"videos.json [{label}] に verifiedVersion が未設定です（現行 {pkg_ver}）")
+                        continue
+                    entry_mm = _parse_major_minor(ver)
+                    if entry_mm is None or entry_mm < pkg_mm:
+                        suffix = f" / 注記: {note}" if note else ""
+                        warnings.append(
+                            f"videos.json [{label}] の verifiedVersion={ver} が現行 {pkg_ver} より古いです{suffix}"
+                        )
+
+    return warnings
+
+
 def run_check() -> int:
     problems = check()
+    warnings = collect_warnings()
+    for warning in warnings:
+        print(f"WARN: {warning}", file=sys.stderr)
+
     if problems:
         print("ドキュメントHTMLが正本と同期していません:", file=sys.stderr)
         for problem in problems:
@@ -2236,7 +3277,7 @@ def run_check() -> int:
         )
         return 1
 
-    print(f"OK: {len(build())}件の生成物が正本と同期しています")
+    print(f"OK: {len(build())}件の生成物が正本と同期しています（警告 {len(warnings)} 件）")
     return 0
 
 

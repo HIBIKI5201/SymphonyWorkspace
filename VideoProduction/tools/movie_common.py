@@ -1,15 +1,18 @@
-"""Docs/Movies のツールが共通で使う、台本の読み込みとパス・フォントの解決。"""
+"""VideoProduction のツールが共通で使う、台本の読み込みとパス・フォント・チャプター出力の解決。"""
 import json
 import os
 import re
+import shlex
 
 MOVIES_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+WORKSPACE_ROOT = os.path.abspath(os.path.join(MOVIES_ROOT, ".."))
 PROJECTS_DIR = os.path.join(MOVIES_ROOT, "projects")
 OUTPUT_DIR = os.path.join(MOVIES_ROOT, "output")
 TEMPLATE = os.path.join(MOVIES_ROOT, "template", "base_v457.ymmp")
 SECRETS_DIR = os.path.join(MOVIES_ROOT, ".secrets")
 COMMON_DIR = os.path.join(MOVIES_ROOT, "common")
 GLOSSARY_PATH = os.path.join(os.path.dirname(__file__), "glossary.json")
+VIDEOS_JSON_PATH = os.path.join(WORKSPACE_ROOT, "Assets", "SymphonyFramework", "Documentation~", "videos.json")
 
 # VOICEVOX の話者（キャラ名 → スタイル ID）と字幕の色。テンプレートのキャラ設定と合わせる。
 SPEAKERS = {
@@ -53,7 +56,7 @@ def output_dir(name):
 
 
 def load_meta(name):
-    with open(os.path.join(project_dir(name), "project.json"), encoding="utf-8") as f:
+    with open(os.path.join(project_dir(name), "project.json"), encoding="utf-8-sig") as f:
         return json.load(f)
 
 
@@ -102,8 +105,53 @@ def apply_glossary(text, glossary):
     return work
 
 
+def parse_clip_directive(body):
+    """[クリップ: demo.mp4 start=0 end=12 speed=1.0 mode=pip fallback=demo.png] を解釈する。"""
+    tokens = shlex.split(body)
+    if not tokens:
+        raise ValueError(f"クリップ指定にファイル名がありません: {body}")
+    spec = {
+        "file": tokens[0],
+        "start": 0.0,
+        "end": None,
+        "speed": 1.0,
+        "mode": "pip",
+        "fallback": None,
+    }
+    for tok in tokens[1:]:
+        key, sep, val = tok.partition("=")
+        if not sep:
+            raise ValueError(f"クリップ引数は key=value 形式で書いてください: {tok}")
+        key = key.strip().lower()
+        val = val.strip()
+        if key == "start":
+            spec["start"] = float(val)
+        elif key == "end":
+            spec["end"] = float(val)
+        elif key == "speed":
+            spec["speed"] = max(float(val), 0.1)
+        elif key == "mode":
+            if val not in ("clip", "pip"):
+                raise ValueError(f"mode は clip または pip にしてください: {val}")
+            spec["mode"] = val
+        elif key == "fallback":
+            spec["fallback"] = val
+        else:
+            raise ValueError(f"未知のクリップ引数: {key}")
+    return spec
+
+
 def parse_script(path, use_glossary=True):
-    """台本を読み、[("image", ファイル名) | ("pause", 秒) | ("voice", キャラ名, 字幕, 読み)] を返す。"""
+    """台本を読みイベント列を返す。
+
+    イベント種別:
+      ("image", ファイル名)
+      ("clip", spec_dict)
+      ("chapter", ラベル)
+      ("expr", 表情名)
+      ("pause", 秒)
+      ("voice", キャラ名, 字幕, 読み)
+    """
     glossary = load_glossary() if use_glossary else {}
     events = []
     with open(path, encoding="utf-8-sig") as f:
@@ -114,6 +162,14 @@ def parse_script(path, use_glossary=True):
             m = re.fullmatch(r"\[画像:\s*(.+?)\]", line)
             if m:
                 events.append(("image", m.group(1)))
+                continue
+            m = re.fullmatch(r"\[クリップ:\s*(.+?)\]", line)
+            if m:
+                events.append(("clip", parse_clip_directive(m.group(1))))
+                continue
+            m = re.fullmatch(r"\[チャプター:\s*(.+?)\]", line)
+            if m:
+                events.append(("chapter", m.group(1).strip()))
                 continue
             m = re.fullmatch(r"\[表情:\s*(\w+)\]", line)
             if m:
@@ -135,6 +191,49 @@ def parse_script(path, use_glossary=True):
                            RUBY.sub(lambda m: m.group(1), serif),
                            apply_glossary(serif, glossary)))
     return _with_greeting(path, events, glossary)
+
+
+def format_timestamp(seconds):
+    """秒数を YouTube チャプター形式（0:00 または 1:02:03）へ変換する。"""
+    total = max(0, int(round(seconds)))
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    if h > 0:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m}:{s:02d}"
+
+
+def write_chapters(chapters, out_dir, project_name=None, sync_videos_json_key=None, episode=None):
+    """chapters [(start_sec, label), ...] を chapters.txt へ書き出し、必要なら videos.json へ同期する。"""
+    if not chapters:
+        return None
+    normalized = []
+    for idx, (sec, label) in enumerate(chapters):
+        ts = "0:00" if idx == 0 else format_timestamp(sec)
+        normalized.append((ts, label))
+    out_path = os.path.join(out_dir, "chapters.txt")
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        for ts, label in normalized:
+            f.write(f"{ts} {label}\n")
+
+    if sync_videos_json_key and os.path.exists(VIDEOS_JSON_PATH):
+        with open(VIDEOS_JSON_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        videos = data.get("videos") or {}
+        if sync_videos_json_key in videos:
+            target = videos[sync_videos_json_key]
+            chapter_objs = [{"time": ts, "label": label} for ts, label in normalized]
+            if isinstance(target, list):
+                for item in target:
+                    if isinstance(item, dict) and (not episode or item.get("episode") == episode):
+                        item["chapters"] = chapter_objs
+                        break
+            elif isinstance(target, dict):
+                target["chapters"] = chapter_objs
+            with open(VIDEOS_JSON_PATH, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+    return out_path
 
 
 def _greeting_events(name, module, glossary):

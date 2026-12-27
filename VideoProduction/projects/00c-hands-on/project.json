@@ -1,0 +1,15 @@
+{
+  "title": "【初心者ハンズオン】ゼロから組む SymphonyFramework 実践入門（12〜15分）",
+  "description": "空の Unity 6 プロジェクトから、UPM 導入・Setup・AutoEnumGenerator・InspectorAttributes・Partitura・Attacca・Sonority・Manuscript・Debug HUD までを自分の手で組み上げます。\n\n■ 公式ドキュメント\nhttps://hibiki5201.github.io/SymphonyFramework/QuickStart.html\nGitHub: https://github.com/HIBIKI5201/SymphonyFramework\n\n■ 前後の動画\n前の動画 #00-B 2Dアクションサンプル解説: （公開準備中）\n次の動画 #01 Attacca（シーン遷移）: https://youtu.be/j8qJpjppmsU\n\nVOICEVOX:冥鳴ひまり",
+  "tags": [
+    "Unity",
+    "C#",
+    "Symphony Framework",
+    "ハンズオン",
+    "Unity6",
+    "入門"
+  ],
+  "privacy": "unlisted",
+  "module": "初心者ハンズオン実践入門",
+  "base_description": "空の Unity 6 プロジェクトから、UPM 導入・Setup・AutoEnumGenerator・InspectorAttributes・Partitura・Attacca・Sonority・Manuscript・Debug HUD までを自分の手で組み上げます。"
+}
